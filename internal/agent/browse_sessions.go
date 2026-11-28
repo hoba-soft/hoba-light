@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/hoba-soft/hoba-light/internal/model"
+	"github.com/hoba-soft/hoba-light/internal/objectcrypto"
 	"gopkg.in/yaml.v3"
 )
 
@@ -48,13 +49,14 @@ func (s *Agent) browseCachedHeader(id string) (Reference, bool) {
 	return ref, err == nil
 }
 
-func (s *Agent) browseReferences() ([]Reference, error) {
+func (s *Agent) browseReferences(onSkipped func(error)) ([]Reference, error) {
 	ids, err := s.client.Sessions()
 	if err != nil {
 		return nil, err
 	}
 	ctx := s.client.Context
 	refs := make([]Reference, 0, len(ids))
+	var lastSkipped error
 	for _, id := range ids {
 		if err := ctx.Err(); err != nil {
 			return nil, err
@@ -66,11 +68,23 @@ func (s *Agent) browseReferences() ([]Reference, error) {
 		if !ok {
 			session, err := s.scanDiffSession(ctx, id, func(string) error { return nil })
 			if err != nil {
-				return nil, fmt.Errorf("session %.8s: %w", id, err)
+				if ctxErr := ctx.Err(); ctxErr != nil {
+					return nil, ctxErr
+				}
+				err = fmt.Errorf("session %.8s: %w", id, err)
+				if onSkipped == nil || !errors.Is(err, objectcrypto.ErrKey) {
+					return nil, err
+				}
+				onSkipped(err)
+				lastSkipped = err
+				continue
 			}
 			ref = Reference{Session: id, Directory: session.Directory, Started: session.Started, Status: session.CompletionStatus(), Comment: session.Comment}
 		}
 		refs = append(refs, ref)
+	}
+	if len(refs) == 0 && lastSkipped != nil {
+		return nil, lastSkipped
 	}
 	sort.Slice(refs, func(i, j int) bool {
 		a, _ := time.Parse(time.RFC3339Nano, refs[i].Started)

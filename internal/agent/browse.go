@@ -140,7 +140,11 @@ func (s *Agent) browse(parent context.Context, input *os.File, output *os.File) 
 	ctx, cancel := context.WithCancel(parent)
 	defer cancel()
 	fmt.Fprintln(output, "Loading sessions…")
-	refs, err := s.browseReferences()
+	skipped := 0
+	refs, err := s.browseReferences(func(err error) {
+		skipped++
+		fmt.Fprintf(output, "Skipped %v\n", err)
+	})
 	if err != nil {
 		return err
 	}
@@ -213,7 +217,20 @@ func (s *Agent) browse(parent context.Context, input *os.File, output *os.File) 
 			fmt.Fprint(output, "\x1b[H\x1b[2J")
 		}
 		fmt.Fprint(output, displayClip(page.title, width)+"\r\n")
-		limit := max(1, height-5)
+		help := "↑/↓ Move  Enter Open  ← Back  Tab Sessions/Tree"
+		actions := "q Quit"
+		if page.file != "" {
+			actions = "r Restore  " + actions
+		}
+		footer := []string{actions + "  " + help}
+		if displayClip(footer[0], width) != footer[0] {
+			footer = []string{actions, help}
+		}
+		extraRows := 0
+		if skipped > 0 {
+			extraRows++
+		}
+		limit := max(1, height-4-len(footer)-extraRows)
 		first := max(0, page.selected-limit+1)
 		for i := first; i < min(len(page.rows), first+limit); i++ {
 			cursor := "  "
@@ -233,14 +250,15 @@ func (s *Agent) browse(parent context.Context, input *os.File, output *os.File) 
 				fmt.Fprintf(output, "Unable to load %d sessions\r\n", failed)
 			}
 		}
+		if skipped > 0 {
+			fmt.Fprint(output, displayClip(fmt.Sprintf("Skipped sessions: %d. Check passwords or storage.", skipped), width)+"\r\n")
+		}
 		if message != "" {
 			fmt.Fprint(output, displayClip(displayText(message), width)+"\r\n")
 		}
-		help := "↑/↓ Move  Enter Open  ← Back  Tab Sessions/Tree  q Quit"
-		if page.file != "" {
-			help += "  r Restore"
+		for _, line := range footer {
+			fmt.Fprint(output, displayClip(line, width)+"\r\n")
 		}
-		fmt.Fprint(output, displayClip(help, width)+"\r\n")
 		dirty = false
 	}
 	draw()

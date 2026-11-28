@@ -42,7 +42,7 @@ func TestBrowseTreeStreamsSessionsAndCombinesFileVersions(t *testing.T) {
 	writeFile(t, filepath.Join(source, "two"), []byte("two"))
 	newer, err := s.backup(source)
 	must(t, err)
-	refs, err := s.browseReferences()
+	refs, err := s.browseReferences(nil)
 	must(t, err)
 	if len(refs) != 2 || refs[0].Session != newer || refs[1].Session != old {
 		t.Fatalf("unexpected session order: %+v", refs)
