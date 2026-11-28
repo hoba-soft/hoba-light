@@ -37,7 +37,7 @@ func sessionTime(ref Reference) string {
 }
 
 func sessionLabel(ref Reference) string {
-	return sessionTime(ref) + "  " + ref.Session[:8] + commentSuffix(ref.Comment)
+	return sessionTime(ref) + commentSuffix(ref.Comment)
 }
 
 func commentSuffix(comment string) string {

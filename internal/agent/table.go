@@ -35,7 +35,7 @@ func newListingTable(names []string, stats []tableStats) listingTable {
 	return t
 }
 func (t listingTable) row(name, hash string, s tableStats, width int) string {
-	suffix := fmt.Sprintf("%8s  %*s  %*s  %*s", hash, t.files, s.files, t.errors, s.errors, t.size, s.size)
+	suffix := fmt.Sprintf("%-8s  %*s  %*s  %*s", hash, t.files, s.files, t.errors, s.errors, t.size, s.size)
 	nameWidth := t.name
 	if width > 0 {
 		nameWidth = max(1, width-runewidth.StringWidth(suffix)-2)

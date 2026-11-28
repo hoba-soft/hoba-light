@@ -18,9 +18,9 @@ func TestListingTableAlignedColumns(t *testing.T) {
 			if runewidth.StringWidth(row) != width {
 				t.Fatal(row)
 			}
-			hashColumn := strings.Index(header, "Session") + len("Session") - 8
+			hashColumn := strings.Index(header, "Session")
 			if actual := runewidth.Truncate(displaySkipColumns(row, hashColumn), 8, ""); actual != "12345678" {
-				t.Fatalf("hash is not right aligned with its heading: %s", row)
+				t.Fatalf("hash does not start at the same column as its heading: %s", row)
 			}
 			for _, pair := range [][2]string{{"Files", st.files}, {"Errors", st.errors}, {"Size", st.size}} {
 				start := strings.LastIndex(header, pair[0]) + len(pair[0]) - len(pair[1])
