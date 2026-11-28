@@ -11,5 +11,7 @@ check_combined_backup() (
   test "${#sessions[@]}" -eq 1
   test -f "${sessions[0]}"
   "$executable" --config "$check_root/agent.yaml" restore-to "${sessions[0]##*/}" . "$check_root/restored"
-  cmp "$check_root/source/example.txt" "$check_root/restored/example.txt"
+  original_bytes="$(od -An -v -tx1 "$check_root/source/example.txt")"
+  restored_bytes="$(od -An -v -tx1 "$check_root/restored/example.txt")"
+  test "$original_bytes" = "$restored_bytes"
 )
