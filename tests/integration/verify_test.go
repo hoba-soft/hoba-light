@@ -19,21 +19,21 @@ func TestVerifyCLI(t *testing.T) {
 		requireOutput(t, c.ok(args...), "0 integrity issues", "1 file objects, 1 blobs")
 	}
 	must(t, os.RemoveAll(c.source))
-	must(t, os.RemoveAll(filepath.Join(c.storage, "sessions")))
+	must(t, os.RemoveAll(c.cacheDir()))
 	requireOutput(t, c.ok("verify", first), "OK")
 	fid := c.session(first).Files[0]
 	var f File
 	decodeFile(t, c.object(fid), &f)
-	must(t, os.WriteFile(c.object(f.Blob), []byte("broken zip"), 0600))
+	must(t, os.WriteFile(c.object(f.Chunks[0].Blob), []byte("broken zip"), 0600))
 	out, err := c.command(nil, "verify")
 	if err == nil {
 		t.Fatal("broken storage passed")
 	}
-	requireOutput(t, out, first[:8]+" DAMAGED", second[:8]+" DAMAGED", f.Blob, "2 damaged")
+	requireOutput(t, out, first[:8]+" DAMAGED", second[:8]+" DAMAGED", f.Chunks[0].Blob, "2 damaged")
 	c.fails("usage: verify", "verify", first, second)
 	c.fails("object not found", "verify", fid[:8])
 	c.fails("object not found", "verify", "ffffffff")
-	if _, err = os.Stat(c.object(f.Blob)); err != nil {
+	if _, err = os.Stat(c.object(f.Chunks[0].Blob)); err != nil {
 		t.Fatal("verify removed corrupt blob")
 	}
 	if _, err = os.Stat(filepath.Join(c.storage, ".gc.lock")); !os.IsNotExist(err) {
@@ -75,16 +75,17 @@ func TestVerifyRepairCLI(t *testing.T) {
 	fid := c.session(sid).Files[0]
 	var f File
 	decodeFile(t, c.object(fid), &f)
-	must(t, os.Remove(c.object(f.Blob)))
+	must(t, os.MkdirAll(filepath.Join(c.storage, "trash"), 0700))
+	must(t, os.Rename(c.object(f.Chunks[0].Blob), filepath.Join(c.storage, "trash", f.Chunks[0].Blob+"-recovery.broken")))
 	out, err := c.command(nil, "verify", sid)
 	if err == nil {
 		t.Fatal("missing blob passed")
 	}
-	requireOutput(t, out, "from original file", "Recoverable: 1 objects")
-	if _, err = os.Stat(c.object(f.Blob)); !os.IsNotExist(err) {
+	requireOutput(t, out, "from trash", "Recoverable: 1 objects")
+	if _, err = os.Stat(c.object(f.Chunks[0].Blob)); !os.IsNotExist(err) {
 		t.Fatal("dry run changed storage")
 	}
-	requireOutput(t, c.ok("verify", "--repair", sid), "Repaired "+f.Blob, "Rechecking", "0 integrity issues")
+	requireOutput(t, c.ok("verify", "--repair", sid), "Repaired "+f.Chunks[0].Blob, "Rechecking", "0 integrity issues")
 	c.ok("delete", "--force", sid)
 	c.ok("verify", "--repair")
 	if _, err = os.Stat(c.object(sid)); !os.IsNotExist(err) {

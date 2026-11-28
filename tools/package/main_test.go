@@ -92,6 +92,8 @@ func TestWindowsInstallerPreservesPathsAndStableUpgradeIdentity(t *testing.T) {
 	dirs := map[string]bool{}
 	files := 0
 	pathFound := false
+	combinedFile, combinedRef := false, false
+	pluginFile, pluginRef := false, false
 	for {
 		token, err := decoder.Token()
 		if err == io.EOF {
@@ -118,14 +120,25 @@ func TestWindowsInstallerPreservesPathsAndStableUpgradeIdentity(t *testing.T) {
 			dirs[attrs["Id"]] = true
 		case "Environment":
 			pathFound = attrs["Name"] == "PATH" && attrs["Permanent"] == "no" && attrs["System"] == "yes"
+		case "ComponentRef":
+			combinedRef = combinedRef || attrs["Id"] == "CombinedExecutable"
+			pluginRef = pluginRef || attrs["Id"] == "FSPluginExecutable"
 		case "File":
 			files++
+			combinedFile = combinedFile || strings.HasSuffix(filepath.ToSlash(attrs["Source"]), "/hobalight.exe")
+			pluginFile = pluginFile || strings.HasSuffix(filepath.ToSlash(attrs["Source"]), "/hobalight-plugin-fs.exe")
 			if strings.HasSuffix(attrs["Source"], "hobalight.conf") {
 				t.Fatal("active config shipped")
 			}
 		}
 	}
-	if files != len(docs)+2 || !pathFound || !dirs["Docs_docs"] || !dirs["Docs_configs"] {
+	if !combinedFile || !combinedRef {
+		t.Fatal("combined executable is missing from the installer feature")
+	}
+	if !pluginFile || !pluginRef {
+		t.Fatal("filesystem plugin is missing from the installer feature")
+	}
+	if files != len(docs)+4 || !pathFound || !dirs["Docs_docs"] || !dirs["Docs_configs"] {
 		t.Fatalf("files=%d PATH=%t dirs=%v", files, pathFound, dirs)
 	}
 }
@@ -158,16 +171,22 @@ func TestVersionScriptKeepsCommitCountAndSeparateMajor(t *testing.T) {
 		out := filepath.Join(t.TempDir(), "output")
 		cmd := exec.Command("bash", script)
 		cmd.Dir = repo
-		cmd.Env = append(os.Environ(), "VERSION_MAJOR="+major, "GITHUB_REF=refs/heads/main", "GITHUB_EVENT_NAME=push", "GITHUB_SHA="+sha, "BEFORE_SHA=0000000000000000000000000000000000000000", "GITHUB_OUTPUT="+out)
+		cmd.Env = append(os.Environ(), "VERSION_MAJOR="+major, "GITHUB_REF=refs/heads/main", "GITHUB_EVENT_NAME=workflow_dispatch", "GITHUB_SHA="+sha, "BEFORE_SHA=0000000000000000000000000000000000000000", "GITHUB_OUTPUT="+out)
 		data, err := cmd.CombinedOutput()
 		if err != nil {
 			t.Fatalf("version script: %v %s", err, data)
 		}
 		contents, err := os.ReadFile(out)
 		must(t, err)
-		if !strings.Contains(string(contents), "version="+major+".2.0") || git("rev-parse", "v"+major+".2.0") != sha {
+		if !strings.Contains(string(contents), "version="+major+".2.0") || !strings.Contains(string(contents), "commit="+sha) {
 			t.Fatal(string(contents))
 		}
+	}
+	if tags := git("tag", "--list"); tags != "" {
+		t.Fatalf("version calculation created tags: %s", tags)
+	}
+	if tags := git("ls-remote", "--tags", "origin"); tags != "" {
+		t.Fatalf("version calculation pushed tags: %s", tags)
 	}
 }
 func must(t *testing.T, err error) {

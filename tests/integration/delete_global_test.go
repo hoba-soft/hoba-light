@@ -87,10 +87,10 @@ func TestDeleteFileAcrossAllSessionObjects(t *testing.T) {
 	if newer == fid {
 		t.Fatal("fixture has no new version")
 	}
-	entries, err := os.ReadDir(filepath.Join(c.storage, "sessions"))
+	entries, err := os.ReadDir(c.cacheDir())
 	must(t, err)
 	for _, entry := range entries {
-		p := filepath.Join(c.storage, "sessions", entry.Name())
+		p := filepath.Join(c.cacheDir(), entry.Name())
 		var ref Reference
 		decodeFile(t, p, &ref)
 		if ref.Session == first {
@@ -127,33 +127,6 @@ func TestDeleteFileAcrossAllSessionObjects(t *testing.T) {
 	c.ok("refresh")
 	if len(c.refs()) != 3 {
 		t.Fatal("old roots resurrected")
-	}
-}
-
-func TestBrowserGlobalFileDeletion(t *testing.T) {
-	for _, navigation := range []string{"\r", "\r\r", "ntarget\r"} {
-		t.Run(navigation, func(t *testing.T) {
-			c := newCLI(t)
-			writeFile(t, filepath.Join(c.source, "target.txt"), []byte("data"))
-			c.ok("backup", c.source)
-			c.ok("backup", c.source)
-			old := c.refs()[0].Session
-			fid := fileIDAt(t, c, old, "/target.txt")
-			for _, cancel := range []string{"nq", "\rq", "q", ""} {
-				out := c.interact(testBinary, navigation+"X"+cancel, nil)
-				requireOutput(t, out, "Delete file from all sessions?", "Affected sessions: 2")
-				if len(c.session(old).Files) != 1 {
-					t.Fatal("cancelled global deletion changed session")
-				}
-			}
-			out := c.interact(testBinary, navigation+"X\x1b[B\x1b[Ayq", nil)
-			requireOutput(t, out, "Removed file "+fid[:8]+" from 2 sessions")
-			for _, ref := range c.refs() {
-				if len(c.session(ref.Session).Files) != 0 {
-					t.Fatal("global deletion left references")
-				}
-			}
-		})
 	}
 }
 

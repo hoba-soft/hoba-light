@@ -1,12 +1,17 @@
 version: '3'
 
+env:
+  GOFIPS140: v1.0.0
+
 vars:
   VERSION: '{{default "0.0.0" .VERSION}}'
   COMMIT:
     sh: git rev-parse HEAD
   LDFLAGS: >-
-    -X github.com/hoba-soft/hoba-light/internal/hobalight.BuildVersion={{.VERSION}}
-    -X github.com/hoba-soft/hoba-light/internal/hobalight.BuildCommit={{.COMMIT}}
+    -X github.com/hoba-soft/hoba-light/internal/agent.BuildVersion={{.VERSION}}
+    -X github.com/hoba-soft/hoba-light/internal/agent.BuildCommit={{.COMMIT}}
+    -X github.com/hoba-soft/hoba-light/internal/storage.BuildVersion={{.VERSION}}
+    -X github.com/hoba-soft/hoba-light/internal/storage.BuildCommit={{.COMMIT}}
   GOEXE:
     sh: go env GOEXE
   GOOS:
@@ -22,10 +27,12 @@ tasks:
       - task --list
 
   build:
-    desc: Build hobalight and hl executables into bin/
+    desc: Build agent and storage executables into bin/
     cmds:
-      - go build -trimpath -ldflags "{{.LDFLAGS}}" -o bin/hobalight{{.GOEXE}} ./cmd/hobalight
-      - go build -trimpath -ldflags "{{.LDFLAGS}}" -o bin/hl{{.GOEXE}} ./cmd/hobalight
+      - go build -tags hoba_fips -trimpath -ldflags "{{.LDFLAGS}}" -o bin/hobalight-agent{{.GOEXE}} ./cmd/hobalight-agent
+      - go build -tags hoba_fips -trimpath -ldflags "{{.LDFLAGS}}" -o bin/hobalight-plugin-fs{{.GOEXE}} ./cmd/hobalight-plugin-fs
+      - go build -tags hoba_fips -trimpath -ldflags "{{.LDFLAGS}}" -o bin/hobalight{{.GOEXE}} ./cmd/hobalight
+      - go build -tags hoba_fips -trimpath -ldflags "{{.LDFLAGS}}" -o bin/hobalight-storage{{.GOEXE}} ./cmd/hobalight-storage
 
   package:
     desc: Build a portable archive and native installers (requires packaging tools)
@@ -34,11 +41,15 @@ tasks:
 
   unit:
     desc: Run unit tests with the race detector where supported
+    env:
+      GODEBUG: fips140=only
     cmds:
       - go test {{.RACE_FLAG}} -count=1 ./internal/... ./tools/...
 
   integration:
     desc: Build and exercise the real CLI
+    env:
+      GODEBUG: fips140=only
     cmds:
       - go test {{.RACE_FLAG}} -count=1 ./tests/integration/...
 

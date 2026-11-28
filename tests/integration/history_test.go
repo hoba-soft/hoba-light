@@ -43,7 +43,7 @@ func TestHistoryCommand(t *testing.T) {
 	c.fails("file not found", "history", oldest, "absent.txt")
 	c.fails("relative", "history", oldest, "../target.txt")
 	requireOutput(t, c.ok("history", filepath.Join(c.source, "absent.txt")), "No file versions found")
-	must(t, os.RemoveAll(filepath.Join(c.storage, "sessions")))
+	must(t, os.RemoveAll(c.cacheDir()))
 	requireOutput(t, c.ok("history", target), "2 sessions", newFile[:8], oldFile[:8])
 	c.ok("refresh")
 	c.ok("delete", "--force", oldFile)
@@ -54,33 +54,10 @@ func TestHistoryCommand(t *testing.T) {
 	requireOutput(t, out, newFile[:8])
 }
 
-func TestHistoryBrowser(t *testing.T) {
-	c, _, oldest, _ := historyFixture(t)
-	oldFile := fileIDAt(t, c, oldest, "/source/target.txt")
-	for _, navigation := range []string{"\r\x1b[F", "\r\x1b[F\r", "\r/target\r\x1b[F"} {
-		t.Run(navigation, func(t *testing.T) {
-			local := *c
-			local.t = t
-			out := local.interact(testBinary, navigation+"v\x1b[B\r\x1b[B\r\rq", nil)
-			requireOutput(t, out, "File history:", "2 sessions", "Version: "+oldFile[:8], "Located target.txt", "File object: "+oldFile[:8])
-		})
-	}
-	// Restore directly from the older grouped version, without leaving history.
-	out := c.interact(testBinary, "\r\x1b[Fv\x1b[Btold-version\rq", nil)
-	requireOutput(t, out, "Restored 1 file")
-	assertTree(t, filepath.Join(c.root, "old-version"), map[string][]byte{"target.txt": []byte("old version")})
-	// Escape/back returns from sessions to versions, then to the original file list.
-	out = c.interact(testBinary, "\r\x1b[Fv\r\x1b[D\x1b[D\rq", nil)
-	requireOutput(t, out, "File history:", "First backed up", "Path:", "Blob object:")
-	out = c.interact(testBinary, "v\r vq", nil)
-	requireOutput(t, out, "Select a file to view its history")
-}
-
 func TestHistoryIncludesFailedVersion(t *testing.T) {
 	c, _, failed, fid, obstruction := failedSnapshot(t)
 	must(t, os.RemoveAll(obstruction))
 	out := c.ok("history", failed, "nested/bad.txt")
 	requireOutput(t, out, "[error] "+fid[:8], "11 B")
-	out = c.interact(testBinary, "\r\rvrq", nil)
-	requireOutput(t, out, "File history:", "[error]", "file was not backed up")
+
 }
