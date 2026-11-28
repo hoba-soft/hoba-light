@@ -18,8 +18,8 @@ hobalight-storage --storage /path/to/repository serve --listen 127.0.0.1:55000
 
 The listener accepts only loopback addresses. TLS and external access require a
 separately configured proxy; the built-in server has no authentication or TLS.
-Standalone HTTP mode runs until interrupted; internal `--parent` mode also exits
-on stdin EOF. Pipe mode is intended for a parent process, not interactive input.
+The standalone HTTP server runs until interrupted. The in-memory pipe runs
+inside the combined executable for the lifetime of its command.
 
 | Request | Result |
 | --- | --- |

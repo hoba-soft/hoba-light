@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Run only in disposable CI runners/containers: installs into system locations.
 set -euo pipefail
+source "$(dirname "${BASH_SOURCE[0]}")/check-combined.sh"
 version="$1"
 previous="$2"
 current="$3"
@@ -21,6 +22,7 @@ if [[ "$system" == linux ]]; then
   echo 'keep user data' > "$test_home/.hobalight/preserve"
   sudo dpkg -i "$current/$base.deb"
   check_version /usr/bin/hobalight-storage "$version"
+  check_combined_backup /usr/bin/hobalight
   test -x /usr/bin/hobalight-plugin-fs
   cmp "$test_home/config.before" "$test_home/.hobalight/hobalight.conf"
   sudo dpkg -r hoba-light
@@ -39,6 +41,7 @@ else
   echo 'keep user data' > "$test_home/.hobalight/preserve"
   sudo installer -pkg "$current/$base.pkg" -target /
   check_version /usr/local/bin/hobalight-storage "$version"
+  check_combined_backup /usr/local/bin/hobalight
   test -x /usr/local/bin/hobalight-plugin-fs
   cmp "$test_home/config.before" "$test_home/.hobalight/hobalight.conf"
   test -f "$test_home/.hobalight/preserve"

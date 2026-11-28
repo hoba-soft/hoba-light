@@ -11,7 +11,7 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-func TestIntegrationEncryptionAndLegacyCompatibility(t *testing.T) {
+func TestIntegrationEncryptionAndPlaintextReuse(t *testing.T) {
 	c := newCLI(t)
 	writeFile(t, filepath.Join(c.source, "old.txt"), []byte("old plaintext"))
 	c.ok("backup", c.source)
@@ -187,5 +187,34 @@ func TestIntegrationPerSourceEncryption(t *testing.T) {
 	must(t, e)
 	if string(readFile(t, filepath.Join(dest, filepath.FromSlash(rel)))) != roots[0] {
 		t.Fatal("plain file not recovered")
+	}
+}
+
+func TestBrowseKeepsReadableSessionsWhenKeyIsUnavailable(t *testing.T) {
+	c := newCLI(t)
+	writeFile(t, filepath.Join(c.source, "plain.txt"), []byte("readable"))
+	c.ok("backup", c.source)
+	plain := c.ids('S')[0]
+
+	password := "browser fixture password"
+	profile, err := objectcrypto.NewProfile(password)
+	must(t, err)
+	encryptedConfig := filepath.Join(c.root, "encrypted.yaml")
+	yamlFile(t, encryptedConfig, Config{Storage: c.storage, Encryption: &profile})
+	writeFile(t, filepath.Join(c.source, "encrypted.txt"), []byte("requires a key"))
+	out, err := c.command(map[string]string{"HOBALIGHT_PASSWORD": password}, "--config", encryptedConfig, "backup", c.source)
+	if err != nil {
+		t.Fatalf("encrypted backup: %v\n%s", err, out)
+	}
+
+	// Use a fresh configuration directory so both session headers come from storage.
+	readConfig := filepath.Join(c.root, "fresh", "agent.yaml")
+	yamlFile(t, readConfig, Config{Storage: c.storage})
+	out, err = c.commandInput(nil, "\n\n\nrq", "--config", readConfig, "browse")
+	if err != nil || !strings.Contains(out, "Skipped sessions: 1") || !strings.Contains(out, plain[:8]) {
+		t.Fatalf("browse hid the readable session: %v\n%s", err, out)
+	}
+	if !strings.Contains(out, "r Restore") || !strings.Contains(out, "q Quit") || !strings.Contains(out, "Restored ") {
+		t.Fatalf("browse did not restore the selected plaintext file: %s", out)
 	}
 }

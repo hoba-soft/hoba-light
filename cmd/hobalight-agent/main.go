@@ -9,7 +9,7 @@ import (
 )
 
 func main() {
-	if err := agent.Run(os.Args[1:], "hobalight-agent", agent.HTTPTransport, sourceplugin.ExternalFS); err != nil {
+	if err := agent.Run(os.Args[1:], "hobalight-agent", agent.HTTPTransport, sourceplugin.ExternalFS, ""); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(agent.ExitCode(err))
 	}
