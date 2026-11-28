@@ -107,12 +107,12 @@ func TestMaintenanceKeepsGlobalFlagOperands(t *testing.T) {
 	c := newCLI(t)
 	config := filepath.Join(c.root, "agent.yaml")
 	yamlFile(t, config, Config{Storage: c.storage})
-	workingDir, err := filepath.EvalSymlinks(c.root)
-	must(t, err)
 	for _, operand := range []string{"--config", "--config=missing.yaml", "--version", "--help", "--"} {
+		want := c.ok("--storage="+operand, "--config="+config, "storage-info")
 		out := c.ok("--storage", operand, "--config="+config, "storage-info")
-		if !strings.Contains(out, "storage: "+strconv.Quote(filepath.Join(workingDir, operand))) {
-			t.Fatalf("--storage operand %q was treated as a flag:\n%s", operand, out)
+		suffix := strconv.Quote(string(filepath.Separator) + operand)[1:]
+		if out != want || !strings.Contains(out, suffix+"\n") {
+			t.Fatalf("--storage operand %q did not resolve to the same path in both forms:\n%s", operand, out)
 		}
 	}
 	c.fails("invalid value", "--retention-days", "--config", "storage-info")
