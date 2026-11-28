@@ -58,11 +58,7 @@ func TestNumberedPasswordEnvironment(t *testing.T) {
 }
 
 func TestSourceEncryptionConfiguration(t *testing.T) {
-	profile := `salt: 01010101010101010101010101010101
-memory_kib: 8192
-iterations: 1
-parallelism: 1
-fingerprint: ` + strings.Repeat("02", 32)
+	profile := "fingerprint: v2:" + strings.Repeat("01", 16) + "00002710" + strings.Repeat("02", 32)
 	for _, tc := range []struct {
 		name, value string
 		fail        bool

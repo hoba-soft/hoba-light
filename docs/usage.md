@@ -28,10 +28,12 @@ and `unc/` for Windows network paths. Existing sessions keep their layout.
 Run `hobalight browse` for sessions from newest to oldest. Press Enter
 to open a session and Tab to switch to the combined file tree. The tree fills
 in as sessions load. Open a file to see its versions and press `r` to restore
-the selected version.
+the selected version. Encrypted data uses passwords from the environment first
+and prompts in the terminal when needed. Set passwords before opening the
+combined tree with Tab.
 Use `hobalight ./list` for a directory named `list`; command names take priority.
 
-Backups are not encrypted. Empty directories and file permissions are not saved.
+Encryption is optional. Empty directories and file permissions are not saved.
 Sessions store `completed`, `completed_with_errors`, or `failed`.
 Exit codes: `0` for success, `2` when all source errors are recorded in the saved
 session, `1` for storage failures or an unsaved report. Unreadable directories
@@ -82,6 +84,9 @@ Settings can also be set with `HOBALIGHT_CONFIG`, `HOBALIGHT_STORAGE`,
 hobalight backup                # all configured files and directories
 hobalight --exclude '*.log' /path/to/documents
 ```
+
+Backup processes files as it finds them, up to the configured `workers` limit.
+Progress uses the number of files found so far until scanning finishes.
 
 Backup reuses files with unchanged metadata. It never replaces existing objects; use `verify` to check integrity and `verify --repair` for explicit repair.
 Each source can be a path or an object with `path` and `exclude`. Exclusions

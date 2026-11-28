@@ -15,6 +15,7 @@ type progressUpdate struct {
 	current     string
 	errors      int
 	addedBytes  int64
+	scanning    bool
 }
 
 func (p progressUpdate) text() string {
@@ -39,6 +40,12 @@ func (p progressUpdate) text() string {
 		percent = 100 * p.done / p.total
 	}
 	text := fmt.Sprintf("%s: %d/%d (%d%%)", label, p.done, p.total, percent)
+	if p.scanning {
+		text = fmt.Sprintf("%s: %d/%d (%d%% of files found, scanning)", label, p.done, p.total, percent)
+		if p.total == 0 {
+			text = fmt.Sprintf("%s: counting files (0 found)", label)
+		}
+	}
 	if p.errors > 0 {
 		suffix := "errors"
 		if p.errors == 1 {
@@ -78,7 +85,7 @@ func progressPrinterWithClock(out io.Writer, now func() time.Time) func(progress
 		if started.IsZero() || p.operation != lastOperation || (p.total < 0 && p.done == 0) {
 			started = currentTime
 		}
-		complete := p.total >= 0 && p.done == p.total
+		complete := !p.scanning && p.total >= 0 && p.done == p.total
 		phaseStart := p.done == 0 && (p.operation != lastOperation || p.total != lastTotal)
 		if !phaseStart && !complete && currentTime.Sub(last) < 150*time.Millisecond {
 			return
@@ -102,11 +109,5 @@ func progressPrinterWithClock(out io.Writer, now func() time.Time) func(progress
 		} else {
 			fmt.Fprintln(out, text)
 		}
-	}
-}
-
-func (s *Agent) reportBackup(done, total int, current string, failures int, added int64) {
-	if s.progress != nil {
-		s.progress(progressUpdate{operation: "Backup", done: done, total: total, current: current, errors: failures, addedBytes: added})
 	}
 }

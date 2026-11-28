@@ -76,6 +76,14 @@ func TestMain(m *testing.M) {
 		fmt.Fprintf(os.Stderr, "build standalone agent: %v\n%s", err, output)
 		os.Exit(1)
 	}
+	pluginArgs := append([]string(nil), buildArgs...)
+	pluginArgs[len(pluginArgs)-2] = filepath.Join(dir, "hobalight-plugin-fs"+filepath.Ext(testBinary))
+	pluginArgs[len(pluginArgs)-1] = "../../cmd/hobalight-plugin-fs"
+	if output, err := exec.Command("go", pluginArgs...).CombinedOutput(); err != nil {
+		fmt.Fprintf(os.Stderr, "build filesystem plugin: %v\n%s", err, output)
+		os.RemoveAll(dir)
+		os.Exit(1)
+	}
 	storageBinary = filepath.Join(dir, "hobalight-storage")
 	if runtime.GOOS == "windows" {
 		storageBinary += ".exe"

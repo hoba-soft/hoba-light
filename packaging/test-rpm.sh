@@ -11,8 +11,10 @@ echo 'keep user data' > "$HOME/.hobalight/preserve"
 rpm -U "/packages/dist/hobalight_${version}_linux_$arch.rpm"
 hobalight-storage --version | grep -F "hobalight-storage $version-"
 [[ "$(cat "$HOME/config.before")" == "$(cat "$HOME/.hobalight/hobalight.conf")" ]]
+test -x /usr/bin/hobalight-plugin-fs
 rpm -e hoba-light
 test ! -e /usr/bin/hobalight-agent
 test ! -e /usr/bin/hobalight-storage
+test ! -e /usr/bin/hobalight-plugin-fs
 [[ "$(cat "$HOME/config.before")" == "$(cat "$HOME/.hobalight/hobalight.conf")" ]]
 test -f "$HOME/.hobalight/preserve"

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/hoba-soft/hoba-light/internal/objectapi"
+	"github.com/hoba-soft/hoba-light/internal/sourceplugin"
 	"github.com/hoba-soft/hoba-light/internal/storage"
 )
 
@@ -24,7 +25,7 @@ func TestMCPBackupJobsKeepProgressUntilTheSessionIsPublished(t *testing.T) {
 	defer jobs.close()
 	workerFinish := finish
 	initial, err := jobs.start(context.Background(), func(_ context.Context, report func(progressUpdate)) (*mcpSession, error) {
-		report(progressUpdate{done: 3, total: 4, addedBytes: 51})
+		report(progressUpdate{done: 3, total: 4, addedBytes: 51, scanning: true})
 		close(reported)
 		<-workerFinish
 		return &mcpSession{ID: "saved", Status: sessionCompletedWithErrors}, errors.New("one source was unavailable")
@@ -38,7 +39,7 @@ func TestMCPBackupJobsKeepProgressUntilTheSessionIsPublished(t *testing.T) {
 	<-reported
 	progress, err := jobs.status(initial.RunID)
 	must(t, err)
-	if progress.Status != "running" || progress.Session != nil || progress.Progress.Processed != 3 || progress.Progress.AddedBytes != 51 {
+	if progress.Status != "running" || progress.Session != nil || progress.Progress.Processed != 3 || progress.Progress.Total != 4 || !progress.Progress.Scanning || progress.Progress.AddedBytes != 51 {
 		t.Fatalf("unexpected progress: %+v", progress)
 	}
 	if _, err := jobs.start(context.Background(), nil); err == nil {
@@ -67,7 +68,7 @@ func TestBackupCancellationBeforePublishing(t *testing.T) {
 	agent.client.Context = ctx
 
 	saved, err := agent.runBackup(nil, source, "", io.Discard, io.Discard, func(update progressUpdate) {
-		if update.total == -1 && update.done == 1 {
+		if update.scanning && update.total == 1 {
 			cancel()
 		}
 	})
@@ -113,7 +114,7 @@ func TestMCPBackupKeepsAcknowledgedSessionWhenCacheReadFails(t *testing.T) {
 	writeFile(t, source, []byte("data"))
 	agent := agentMCP{
 		config: Config{Storage: server.URL, Path: filepath.Join(root, "config.yaml")},
-		transport: Transport{Connect: func(ctx context.Context, endpoint string) (*objectapi.Client, string, func() error, error) {
+		transport: Transport{Source: sourceplugin.Embedded, Connect: func(ctx context.Context, endpoint string) (*objectapi.Client, string, func() error, error) {
 			client, err := objectapi.New(endpoint)
 			if err != nil {
 				return nil, "", nil, err

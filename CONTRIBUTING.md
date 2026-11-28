@@ -1,21 +1,22 @@
 # Development
 
-Run commands from the directory containing `go.mod`. Requires Go 1.23 or newer.
+Run commands from the directory containing `go.mod`. Requires Go 1.26 or newer with the certified v1.0.0 module.
 
 ```sh
-go build -trimpath -o bin/hobalight-agent ./cmd/hobalight-agent
-go build -trimpath -o bin/hobalight-storage ./cmd/hobalight-storage
+export GOFIPS140=v1.0.0
+go build -tags hoba_fips -trimpath -o bin/ ./cmd/...
 go vet ./...
-go test -race -count=1 ./...
+GODEBUG=fips140=only go test -tags hoba_fips -race -count=1 ./...
 ```
 
-With Go Task installed, `task build` builds both commands and `task check` runs
+With Go Task installed, `task build` builds all three commands and `task check` runs
 all checks. Windows ARM64 tests run without the unsupported race detector.
 Integration tests build and run the real CLI with temporary data.
 
 ## Code
 
-- `cmd/hobalight-agent`, `cmd/hobalight-storage`: thin entry points.
+- `cmd/hobalight-agent`, `cmd/hobalight-storage`, `cmd/hobalight-plugin-fs`: thin entry points.
+- `internal/sourceplugin`: versioned Go RPC for file discovery and reads over stdio or an in-memory pipe.
 - `internal/agent`: source scanning, backup, restore and query commands.
 - `internal/storage`: filesystem backend, integrity, deletion and retention.
 - `internal/objectapi`: opaque object protocol and transports.

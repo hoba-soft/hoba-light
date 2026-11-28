@@ -47,7 +47,10 @@ func checkRecoveryReader(id string, source storageReader, out any, rings ...*obj
 		return err
 	}
 	defer decoded.Close()
-	source = decoded
+	return checkPlainRecovery(id, decoded, out)
+}
+
+func checkPlainRecovery(id string, source storageReader, out any) error {
 	if validID(id, 'B') {
 		z, err := zip.NewReader(source, source.Size())
 		if err != nil {

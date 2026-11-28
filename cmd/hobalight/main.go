@@ -10,6 +10,7 @@ import (
 	"github.com/hoba-soft/hoba-light/internal/agent"
 	"github.com/hoba-soft/hoba-light/internal/config"
 	"github.com/hoba-soft/hoba-light/internal/objectapi"
+	"github.com/hoba-soft/hoba-light/internal/sourceplugin"
 	"github.com/hoba-soft/hoba-light/internal/storage"
 )
 
@@ -41,7 +42,7 @@ func run(args []string) int {
 		case "serve":
 			fmt.Fprintln(os.Stderr, "serve belongs to hobalight-storage")
 			return 1
-		case "delete", "verify", "gc", "storage-info":
+		case "delete", "verify", "gc", "reencrypt", "storage-info":
 			if err := runMaintenance(args, i); err != nil {
 				fmt.Fprintln(os.Stderr, err)
 				return storage.ExitCode(err)
@@ -54,7 +55,7 @@ func run(args []string) int {
 }
 
 func runAgent(args []string) int {
-	if err := agent.Run(args, "hobalight", selectTransport); err != nil {
+	if err := agent.Run(args, "hobalight", selectTransport, sourceplugin.Embedded); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return agent.ExitCode(err)
 	}

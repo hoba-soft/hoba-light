@@ -7,6 +7,7 @@ import (
 	"github.com/hoba-soft/hoba-light/internal/model"
 	"github.com/hoba-soft/hoba-light/internal/objectapi"
 	"github.com/hoba-soft/hoba-light/internal/objectcrypto"
+	"github.com/hoba-soft/hoba-light/internal/sourceplugin"
 )
 
 type Config = config.Config
@@ -19,6 +20,7 @@ type Reference = model.Reference
 const referenceFormat = model.ReferenceFormat
 
 type Agent struct {
+	connectSource   sourceplugin.Connect
 	crypto          *objectcrypto.Ring
 	cacheDir        string
 	logRoot         string

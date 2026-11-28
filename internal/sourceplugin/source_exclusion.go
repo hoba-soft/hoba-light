@@ -1,10 +1,9 @@
-package agent
+package sourceplugin
 
 import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 )
 
 func storageExclusion(root, source string) (func(string, os.DirEntry) bool, error) {
@@ -31,18 +30,14 @@ func storageExclusion(root, source string) (func(string, os.DirEntry) bool, erro
 	}, nil
 }
 
-// Agent state must not become backup input, especially the log being written.
-func (s *Agent) sourceExclusion(source string) (func(string, os.DirEntry) bool, error) {
-	storage, err := storageExclusion(s.localRoot, source)
+func sourceExclusion(request ScanRequest) (func(string, os.DirEntry) bool, error) {
+	source := request.Source
+	storage, err := storageExclusion(request.Storage, source)
 	if err != nil {
 		return nil, err
 	}
 	checks := []func(string, os.DirEntry) bool{storage}
-	roots := []string{s.logRoot}
-	if s.cacheDir != "" {
-		roots = append(roots, filepath.Dir(filepath.Dir(s.cacheDir)))
-	}
-	for _, root := range roots {
+	for _, root := range request.State {
 		if root == "" {
 			continue
 		}

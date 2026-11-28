@@ -37,7 +37,7 @@ func RunWithDefaults(args []string, defaults Options) error {
 	askPassword := flags.Bool("ask-password", false, "Read encryption password without echo")
 	version := flags.Bool("version", false, "Show version")
 	flags.Usage = func() {
-		fmt.Fprintln(flags.Output(), "Usage: hobalight-storage [--storage path] [--trash-retention-days n] [--retention-days n] [--retention-sessions n] <serve|info|delete|verify|gc>\nserve [--listen 127.0.0.1:port]")
+		fmt.Fprintln(flags.Output(), "Usage: hobalight-storage [--storage path] [--trash-retention-days n] [--retention-days n] [--retention-sessions n] <serve|info|delete|verify|gc|reencrypt>\nserve [--listen 127.0.0.1:port]")
 	}
 	if err := flags.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -117,6 +117,11 @@ func RunWithDefaults(args []string, defaults Options) error {
 	}
 	if err != nil {
 		return err
+	}
+	if args[0] == "reencrypt" {
+		ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		defer cancel()
+		return s.reencryptCommand(ctx, args[1:], *askPassword, os.Stdout)
 	}
 	if args[0] != "serve" {
 		var passwords []string

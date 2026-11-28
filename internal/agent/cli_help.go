@@ -13,6 +13,7 @@ Commands:
   backup [path]                       Back up one file/directory or configured paths;
                                       --comment/-c text labels the session
   browse [--date YYYY-MM-DD]          Browse sessions by time or view the combined file tree
+                                      Uses HOBALIGHT_PASSWORD and numbered slots; prompts as needed
   list [--date YYYY-MM-DD] [session] [relative/path]       List sessions or directory contents
   history <absolute-path> | history <session> <relative-file-path>
                                       Show versions of a file across sessions

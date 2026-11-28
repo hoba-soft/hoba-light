@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -8,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/hoba-soft/hoba-light/internal/objectapi"
+	"github.com/hoba-soft/hoba-light/internal/sourceplugin"
 	"github.com/hoba-soft/hoba-light/internal/storage"
 )
 
@@ -21,7 +23,7 @@ func newStore(t *testing.T, root string) *Agent {
 	must(t, err)
 	client.HTTP = http
 
-	a := New(client, root)
+	a := New(client, root, sourceplugin.Embedded)
 	a.cacheDir = cacheDirectory(filepath.Join(t.TempDir(), "config"), root)
 	service := &fixtureService{owner: owner, stop: stop, closeRepo: closeRepo}
 	fixtureServices.Store(a, service)
@@ -78,4 +80,50 @@ func (s *Agent) fixtureMaintenance(op func(*storage.Storage) error) error {
 
 func (s *Agent) backupFile(name string, info os.FileInfo) (string, error) {
 	return s.backupFileTracked(name, info, &backupFileWrites{})
+}
+
+func identity(name string, info os.FileInfo) Identity {
+	if info == nil {
+		return Identity{Path: portable(name)}
+	}
+	return Identity{Path: portable(name), Size: info.Size(), Created: creationTime(name, info), Modified: timestamp(info.ModTime())}
+}
+
+func (s *Agent) failedFile(name string, info os.FileInfo, cause error) (string, error) {
+	return s.failedIdentity(identity(name, info), cause)
+}
+
+func (s *Agent) backupFileTracked(name string, info os.FileInfo, writes *backupFileWrites) (string, error) {
+	return s.backupStream(identity(name, info), writes, func() (backupInput, error) {
+		file, opened, err := openRegularFile(name)
+		if err != nil {
+			return backupInput{}, sourceFailure(err)
+		}
+		if !sourceplugin.SameFile(info, opened) {
+			_ = file.Close()
+			return backupInput{}, sourceFailure(errors.New("source file changed after scanning; retry backup"))
+		}
+		return backupInput{Reader: sourceReader{file}, close: file.Close, check: func() error {
+			after, err := file.Stat()
+			if err != nil {
+				return sourceFailure(err)
+			}
+			if !sourceplugin.SameFile(opened, after) {
+				return sourceFailure(errors.New("source file changed while reading; retry backup"))
+			}
+			return nil
+		}}, nil
+	})
+}
+
+type sourceReader struct {
+	io.Reader
+}
+
+func (r sourceReader) Read(p []byte) (int, error) {
+	n, err := r.Reader.Read(p)
+	if err != nil && err != io.EOF {
+		err = sourceFailure(err)
+	}
+	return n, err
 }

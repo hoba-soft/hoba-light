@@ -31,12 +31,14 @@ try {
     Set-Content $marker 'keep user data'
     Invoke-Msi '/i' $current
     Assert-Version (Join-Path $root 'hobalight-storage.exe') $Version
+    if (-not (Test-Path (Join-Path $root 'hobalight-plugin-fs.exe'))) { throw 'Filesystem plugin missing' }
     $machinePath = [Environment]::GetEnvironmentVariable('Path', 'Machine') -split ';'
     if (-not ($machinePath | Where-Object { $_.TrimEnd('\') -eq $root })) { throw 'PATH entry missing' }
     if (Test-Path (Join-Path $root 'hobalight.conf')) { throw 'Installer placed an active config beside the executable' }
     if ([IO.File]::ReadAllText($config) -ne $configBefore) { throw 'Upgrade changed config' }
     Invoke-Msi '/x' $current
     if (Test-Path (Join-Path $root 'hobalight-agent.exe')) { throw 'Uninstall left executable' }
+    if (Test-Path (Join-Path $root 'hobalight-plugin-fs.exe')) { throw 'Uninstall left filesystem plugin' }
     $machinePath = [Environment]::GetEnvironmentVariable('Path', 'Machine') -split ';'
     if ($machinePath | Where-Object { $_.TrimEnd('\') -eq $root }) { throw 'Uninstall left PATH entry' }
     if ([IO.File]::ReadAllText($config) -ne $configBefore -or -not (Test-Path $marker)) { throw 'Uninstall changed user data' }

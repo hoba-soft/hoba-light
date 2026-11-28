@@ -118,9 +118,9 @@ func build(o options) error {
 		ext = ".exe"
 	}
 	ldflags := fmt.Sprintf("-X %[1]s/internal/agent.BuildVersion=%[2]s -X %[1]s/internal/agent.BuildCommit=%[3]s -X %[1]s/internal/storage.BuildVersion=%[2]s -X %[1]s/internal/storage.BuildCommit=%[3]s", module, o.version, o.commit)
-	for _, name := range []string{"hobalight", "hobalight-agent", "hobalight-storage"} {
-		cmd := exec.Command("go", "build", "-trimpath", "-buildvcs=false", "-ldflags", ldflags, "-o", filepath.Join(stage, name+ext), "./cmd/"+name)
-		cmd.Env = append(os.Environ(), "CGO_ENABLED=0", "GOOS="+o.targetOS, "GOARCH="+o.arch)
+	for _, name := range []string{"hobalight", "hobalight-agent", "hobalight-storage", "hobalight-plugin-fs"} {
+		cmd := exec.Command("go", "build", "-tags", "hoba_fips", "-trimpath", "-buildvcs=false", "-ldflags", ldflags, "-o", filepath.Join(stage, name+ext), "./cmd/"+name)
+		cmd.Env = append(os.Environ(), "CGO_ENABLED=0", "GOFIPS140=v1.0.0", "GOOS="+o.targetOS, "GOARCH="+o.arch)
 		cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 		if err = cmd.Run(); err != nil {
 			return err
@@ -255,6 +255,7 @@ func linuxPackages(o options, stage string, docs []string, base, work string) er
 	contents := []map[string]any{
 		{"src": filepath.Join(stage, "hobalight"), "dst": "/usr/bin/hobalight", "file_info": map[string]any{"mode": 0755}},
 		{"src": filepath.Join(stage, "hobalight-agent"), "dst": "/usr/bin/hobalight-agent", "file_info": map[string]any{"mode": 0755}},
+		{"src": filepath.Join(stage, "hobalight-plugin-fs"), "dst": "/usr/bin/hobalight-plugin-fs", "file_info": map[string]any{"mode": 0755}},
 		{"src": filepath.Join(stage, "hobalight-storage"), "dst": "/usr/bin/hobalight-storage", "file_info": map[string]any{"mode": 0755}},
 	}
 	for _, file := range docs {
@@ -283,7 +284,7 @@ func xmlText(value string) string {
 }
 func macPackage(o options, stage string, docs []string, base, work string) error {
 	root := filepath.Join(work, "root")
-	for _, name := range []string{"hobalight", "hobalight-agent", "hobalight-storage"} {
+	for _, name := range []string{"hobalight", "hobalight-agent", "hobalight-storage", "hobalight-plugin-fs"} {
 		if err := copyFile(filepath.Join(stage, name), filepath.Join(root, "usr/local/bin", name), 0755); err != nil {
 			return err
 		}
@@ -332,7 +333,8 @@ func windowsManifest(o options, stage string, docs []string) string {
    </Component>
    <Component Id="CombinedExecutable" Guid="*"><File Id="CombinedExe" Source="%s" KeyPath="yes"/></Component>
    <Component Id="StorageExecutable" Guid="*"><File Id="StorageExe" Source="%s" KeyPath="yes"/></Component>
-`, xmlText(o.version), upgradeCode, xmlText(filepath.Join(stage, "hobalight-agent.exe")), xmlText(filepath.Join(stage, "hobalight.exe")), xmlText(filepath.Join(stage, "hobalight-storage.exe")))
+   <Component Id="FSPluginExecutable" Guid="*"><File Id="FSPluginExe" Source="%s" KeyPath="yes"/></Component>
+`, xmlText(o.version), upgradeCode, xmlText(filepath.Join(stage, "hobalight-agent.exe")), xmlText(filepath.Join(stage, "hobalight.exe")), xmlText(filepath.Join(stage, "hobalight-storage.exe")), xmlText(filepath.Join(stage, "hobalight-plugin-fs.exe")))
 	// Preserve documentation paths so relative README links work after install.
 	for _, dir := range []string{".", "configs", "docs"} {
 		if dir != "." {
@@ -349,7 +351,7 @@ func windowsManifest(o options, stage string, docs []string) string {
 		}
 	}
 
-	b.WriteString("</Directory></StandardDirectory><Feature Id=\"Complete\" Level=\"1\"><ComponentRef Id=\"MainExecutable\"/><ComponentRef Id=\"StorageExecutable\"/><ComponentRef Id=\"CombinedExecutable\"/>")
+	b.WriteString("</Directory></StandardDirectory><Feature Id=\"Complete\" Level=\"1\"><ComponentRef Id=\"MainExecutable\"/><ComponentRef Id=\"StorageExecutable\"/><ComponentRef Id=\"CombinedExecutable\"/><ComponentRef Id=\"FSPluginExecutable\"/>")
 	for i := range docs {
 		fmt.Fprintf(&b, "<ComponentRef Id=\"Doc%d\"/>", i)
 	}

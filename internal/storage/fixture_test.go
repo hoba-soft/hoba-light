@@ -10,6 +10,7 @@ import (
 	"github.com/hoba-soft/hoba-light/internal/agent"
 	"github.com/hoba-soft/hoba-light/internal/model"
 	"github.com/hoba-soft/hoba-light/internal/objectapi"
+	"github.com/hoba-soft/hoba-light/internal/sourceplugin"
 )
 
 func newStore(t *testing.T, root string) *Storage {
@@ -26,7 +27,7 @@ func (s *Storage) testAgent() (*agent.Agent, func()) {
 	http, stop := objectapi.LocalHTTP(repo)
 	client, _ := objectapi.New("http://storage.local")
 	client.HTTP = http
-	return agent.New(client, fixtureRoot(s.backend)), func() { stop(); finish() }
+	return agent.New(client, fixtureRoot(s.backend), sourceplugin.Embedded), func() { stop(); finish() }
 }
 func (s *Storage) backup(source string) (string, error) {
 	a, close := s.testAgent()

@@ -14,8 +14,12 @@ import (
 
 func testRing(t *testing.T, password string) (*Ring, Profile) {
 	t.Helper()
-	p := Profile{Salt: strings.Repeat("01", 16), Memory: 8192, Iterations: 1, Parallelism: 1}
-	p.Fingerprint = fingerprint(derive(password, p))
+	p := Profile{Salt: strings.Repeat("01", 16), Iterations: 10000}
+	key, err := derive(password, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.Fingerprint = fingerprint(key)
 	r, e := New([]string{password}, nil, &p)
 	if e != nil {
 		t.Fatal(e)
@@ -33,7 +37,7 @@ func TestEnvelopeRoundTripAndFailures(t *testing.T) {
 			if e != nil {
 				t.Fatal(e)
 			}
-			if string(enc[:4]) != "HE"+string(kind)+"1" {
+			if string(enc[:4]) != "HE"+string(kind)+"2" {
 				t.Fatal("signature")
 			}
 			got, e := reader.Decode(id, enc)
@@ -71,7 +75,11 @@ func TestEnvelopeRoundTripAndFailures(t *testing.T) {
 	if _, e := nilRing.Decode(id, enc); !errors.Is(e, ErrKey) {
 		t.Fatal(e)
 	}
-	raw, _ := New(nil, [][]byte{derive("пароль 🔑", p)}, nil)
+	key, err := derive("пароль 🔑", p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := New(nil, [][]byte{key}, nil)
 	if _, e := raw.Decode(id, enc); e != nil {
 		t.Fatal(e)
 	}
@@ -155,7 +163,7 @@ func TestStreamOrderAndProfileLimits(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	const fragment = 16384 + 16
+	const fragment = 4 + recordSize + 28
 	swapped := bytes.Clone(enc)
 	copy(swapped[HeaderSize:HeaderSize+fragment], enc[HeaderSize+fragment:HeaderSize+2*fragment])
 	copy(swapped[HeaderSize+fragment:HeaderSize+2*fragment], enc[HeaderSize:HeaderSize+fragment])

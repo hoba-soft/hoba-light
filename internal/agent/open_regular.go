@@ -1,26 +1,17 @@
 package agent
 
 import (
-	"errors"
 	"os"
+
+	"github.com/hoba-soft/hoba-light/internal/sourceplugin"
 )
 
-var errNotRegularFile = errors.New("path is not a regular file")
+var errNotRegularFile = sourceplugin.ErrNotRegularFile
 
-// openRegularFile follows the path, then checks the opened descriptor rather
-// than trusting metadata read before the open. Callers compare its identity
-// with any earlier path observation when they need to reject replacement.
 func openRegularFile(name string) (*os.File, os.FileInfo, error) {
-	file, err := openForInspection(name)
-	if err != nil {
-		return nil, nil, err
-	}
-	info, err := file.Stat()
-	if err == nil && !info.Mode().IsRegular() {
-		err = &os.PathError{Op: "open", Path: name, Err: errNotRegularFile}
-	}
-	if err != nil {
-		return nil, nil, errors.Join(err, file.Close())
-	}
-	return file, info, nil
+	return sourceplugin.OpenRegularFile(name)
+}
+
+func creationTime(name string, info os.FileInfo) *string {
+	return sourceplugin.CreationTime(name, info)
 }

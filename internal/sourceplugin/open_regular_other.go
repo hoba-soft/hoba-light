@@ -1,6 +1,6 @@
 //go:build !unix
 
-package agent
+package sourceplugin
 
 import "os"
 

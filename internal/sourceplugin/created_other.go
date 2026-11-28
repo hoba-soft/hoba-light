@@ -1,9 +1,9 @@
 //go:build !windows && !darwin && !linux
 
-package agent
+package sourceplugin
 
 import "os"
 
 // Unavailable creation times have a consistent YAML null representation.
 
-func creationTime(_ string, info os.FileInfo) *string { return nil }
+func CreationTime(_ string, info os.FileInfo) *string { return nil }

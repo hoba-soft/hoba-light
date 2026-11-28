@@ -11,10 +11,11 @@ import (
 	"strings"
 
 	cfg "github.com/hoba-soft/hoba-light/internal/config"
+	"github.com/hoba-soft/hoba-light/internal/sourceplugin"
 )
 
-// Run executes the command-line interface using the supplied storage transport.
-func Run(args []string, name string, selectTransport func(endpoint string) (Transport, error)) (result error) {
+// Run executes the command-line interface using the supplied storage and file source connections.
+func Run(args []string, name string, selectTransport func(endpoint string) (Transport, error), source sourceplugin.Connect) (result error) {
 	// Go's flag parser accepts single-dash long names and implicit -h; reject
 	// those spellings while leaving option values and command operands intact.
 	for i := 0; i < len(args); i++ {
@@ -51,7 +52,7 @@ func Run(args []string, name string, selectTransport func(endpoint string) (Tran
 	global.Usage = func() {
 		fmt.Fprintln(global.Output(), strings.Replace(commandHelp, "hobalight-agent", name, 1))
 		if name == "hobalight" {
-			fmt.Fprintln(global.Output(), "Storage commands: storage-info, delete, verify, gc")
+			fmt.Fprintln(global.Output(), "Storage commands: storage-info, delete, verify, gc, reencrypt")
 		}
 		fmt.Fprintln(global.Output(), "  --ask-password     Read encryption password without echo\n  --help             Show help\n  --version          Show version and platform\n  --config file      Configuration file (overrides HOBALIGHT_CONFIG)\n  --exclude pattern  Repeatable exclusion; replaces environment/config list\n  -c, --comment text Session comment for backup")
 	}
@@ -90,7 +91,7 @@ func Run(args []string, name string, selectTransport func(endpoint string) (Tran
 		if len(args) != 1 {
 			return errors.New("--comment/-c is only available for backup")
 		}
-		for _, command := range []string{"info", "restore", "restore-to", "delete", "verify", "gc", "refresh", "history", "find", "list", "browse", "view", "diff", "mcp"} {
+		for _, command := range []string{"info", "restore", "restore-to", "delete", "verify", "gc", "reencrypt", "refresh", "history", "find", "list", "browse", "view", "diff", "mcp"} {
 			if args[0] == command {
 				return errors.New("--comment/-c is only available for backup")
 			}
@@ -114,6 +115,7 @@ func Run(args []string, name string, selectTransport func(endpoint string) (Tran
 		return err
 	}
 	transport, endpointErr := selectTransport(c.Storage)
+	transport.Source = source
 	if endpointErr != nil && args[0] != "info" {
 		return endpointErr
 	}
@@ -159,7 +161,7 @@ func Run(args []string, name string, selectTransport func(endpoint string) (Tran
 		}
 		args = append([]string{args[0]}, positional...)
 	}
-	for _, command := range []string{"delete", "gc", "verify"} {
+	for _, command := range []string{"delete", "gc", "verify", "reencrypt"} {
 		if args[0] == command {
 			return fmt.Errorf("%s belongs to hobalight-storage", command)
 		}

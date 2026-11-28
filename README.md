@@ -36,7 +36,7 @@ replaces another. The JSON array `HOBALIGHT_PASSWORDS` remains supported. Storag
 Objects keep their IDs and paths. Existing plain and old-key objects can be
 reused; enabling encryption does not migrate them. Restore needs the objects
 and their passwords, not the original config. See [the encryption format and
-limits](docs/encryption.md). Key rotation is not implemented yet.
+limits](docs/encryption.md). Use `hobalight-storage reencrypt` to convert existing active objects.
 
 A `directories` entry can also contain its own `encryption:` block. It overrides
 the global profile for that source's F/B objects; use `enabled: false` for new objects from a source that should stay plaintext.

@@ -29,7 +29,7 @@ func TestIntegrationEncryptionAndLegacyCompatibility(t *testing.T) {
 		Encryption map[string]string `yaml:"encryption"`
 	}
 	decodeFile(t, configName, &saved)
-	if len(saved.Encryption) != 1 || !strings.HasPrefix(saved.Encryption["fingerprint"], "v1:") {
+	if len(saved.Encryption) != 1 || !strings.HasPrefix(saved.Encryption["fingerprint"], "v2:") {
 		t.Fatal("expected a single versioned fingerprint in the configuration")
 	}
 	env["HOBALIGHT_CONFIG"] = configName
@@ -54,13 +54,13 @@ func TestIntegrationEncryptionAndLegacyCompatibility(t *testing.T) {
 			encryptedSession = id
 		}
 	}
-	if string(readFile(t, c.object(encryptedSession))[:4]) != "HES1" {
+	if string(readFile(t, c.object(encryptedSession))[:4]) != "HES2" {
 		t.Fatal("missing envelope")
 	}
 	for _, kind := range []byte{'F', 'B'} {
 		for _, id := range c.ids(kind) {
 			if id != originalF && id != originalB {
-				if string(readFile(t, c.object(id))[:4]) != "HE"+string(kind)+"1" {
+				if string(readFile(t, c.object(id))[:4]) != "HE"+string(kind)+"2" {
 					t.Fatal("new object not encrypted", id)
 				}
 			}
@@ -151,7 +151,7 @@ func TestIntegrationPerSourceEncryption(t *testing.T) {
 	var plainFiles, encryptedFiles int
 	for _, fid := range session.Files {
 		b := readFile(t, c.object(fid))
-		if bytes.HasPrefix(b, []byte("HEF1")) {
+		if bytes.HasPrefix(b, []byte("HEF2")) {
 			encryptedFiles++
 		} else {
 			plainFiles++

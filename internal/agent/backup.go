@@ -8,24 +8,18 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/rpc"
 	"os"
 	"path/filepath"
 	"sync"
 	"time"
 
 	"github.com/hoba-soft/hoba-light/internal/model"
+	"github.com/hoba-soft/hoba-light/internal/sourceplugin"
 )
 
-func identity(name string, info os.FileInfo) Identity {
-	if info == nil {
-		return Identity{Path: portable(name)}
-	}
-	return Identity{Path: portable(name), Size: info.Size(), Created: creationTime(name, info), Modified: timestamp(info.ModTime())}
-}
-
 // Failed companions retain known metadata and include the error in their identity.
-func (s *Agent) failedFile(name string, info os.FileInfo, cause error) (string, error) {
-	ident := identity(name, info)
+func (s *Agent) failedIdentity(ident Identity, cause error) (string, error) {
 	ident.Error = cause.Error()
 	key, err := encode(ident)
 	if err != nil {
@@ -44,7 +38,13 @@ func (s *Agent) failedFile(name string, info os.FileInfo, cause error) (string, 
 
 // Successful companions are found directly from path and metadata, without sessions.
 
-func (s *Agent) backupFileTracked(name string, info os.FileInfo, writes *backupFileWrites) (id string, failure error) {
+type backupInput struct {
+	io.Reader
+	close func() error
+	check func() error
+}
+
+func (s *Agent) backupStream(ident Identity, writes *backupFileWrites, open func() (backupInput, error)) (id string, failure error) {
 	ctx := s.client.Context
 	if err := ctx.Err(); err != nil {
 		return "", err
@@ -54,13 +54,12 @@ func (s *Agent) backupFileTracked(name string, info os.FileInfo, writes *backupF
 			id, failure = "", err
 		} else if failure != nil {
 			cause := failure
-			id, failure = s.failedFile(name, info, cause)
+			id, failure = s.failedIdentity(ident, cause)
 			if !isSourceFailure(cause) && id != "" {
 				failure = cause
 			}
 		}
 	}()
-	ident := identity(name, info)
 	identityBytes, err := encode(ident)
 	if err != nil {
 		return "", err
@@ -88,17 +87,14 @@ func (s *Agent) backupFileTracked(name string, info os.FileInfo, writes *backupF
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
-	input, opened, err := openRegularFile(name)
+	input, err := open()
 	if err != nil {
-		return "", sourceFailure(err)
+		return "", err
 	}
-	defer input.Close()
-	if !sameSourceFile(info, opened) {
-		return "", sourceFailure(errors.New("source file changed after scanning; retry backup"))
-	}
+	defer input.close()
 	var chunks []model.Chunk
 	var written int64
-	source := sourceReader{Reader: input, ctx: ctx}
+	source := contextInput{reader: input, ctx: ctx}
 	emit := func(r io.Reader) error {
 		chunk, err := s.backupChunk(r, writes)
 		if err == nil {
@@ -119,11 +115,10 @@ func (s *Agent) backupFileTracked(name string, info os.FileInfo, writes *backupF
 	if err != nil {
 		return "", err
 	}
-	after, err := input.Stat()
-	if err != nil {
-		return "", sourceFailure(err)
+	if err := input.check(); err != nil {
+		return "", err
 	}
-	if written != ident.Size || !sameSourceFile(opened, after) {
+	if written != ident.Size {
 		return "", sourceFailure(errors.New("source file changed while reading; retry backup"))
 	}
 	// If a legacy companion exists, keep its exact representation. New chunks
@@ -210,11 +205,6 @@ func (s *Agent) backupChunk(input io.Reader, writes *backupFileWrites) (model.Ch
 }
 
 // Scanning and reading can be separated by other files and workers.
-func sameSourceFile(before, after os.FileInfo) bool {
-	return before != nil && after != nil && before.Mode().IsRegular() && after.Mode().IsRegular() &&
-		os.SameFile(before, after) && before.Size() == after.Size() && before.ModTime().Equal(after.ModTime())
-}
-
 func (s *Agent) backup(dir string) (string, error) {
 	return s.backupWithSummary(dir, nil)
 }
@@ -294,7 +284,7 @@ func (r *backupRunFiles) result(name string) (backupFileResult, bool) {
 	return result, ok
 }
 
-func (s *Agent) backupSource(dir string, summary *backupSummary, excludes []excludeRule, previous *backupRunFiles) (Session, error) {
+func (s *Agent) backupSource(dir string, summary *backupSummary, excludes []excludeRule, previous *backupRunFiles) (_ Session, resultErr error) {
 	if err := s.crypto.CheckWrite(); err != nil {
 		return Session{}, err
 	}
@@ -312,155 +302,153 @@ func (s *Agent) backupSource(dir string, summary *backupSummary, excludes []excl
 	if err != nil {
 		return Session{}, err
 	}
-	linkInfo, err := os.Lstat(abs)
+	plugin, err := s.connectSource(ctx)
 	if err != nil {
 		return Session{}, err
 	}
-	if linkInfo.Mode()&os.ModeSymlink != 0 {
-		return Session{}, errors.New("backup source must not be a symlink")
+	defer func() {
+		if err := ctx.Err(); err != nil {
+			_ = plugin.Close()
+			resultErr = err
+		} else if err := plugin.Close(); resultErr == nil && err != nil {
+			resultErr = fmt.Errorf("filesystem plugin exited: %w", err)
+		}
+	}()
+	request := sourceplugin.ScanRequest{Source: abs, Storage: s.localRoot, State: []string{s.logRoot}}
+	if s.cacheDir != "" {
+		request.State = append(request.State, filepath.Dir(filepath.Dir(s.cacheDir)))
 	}
-	info, err := os.Stat(abs)
+	for _, rule := range excludes {
+		request.Exclude = append(request.Exclude, rule.Pattern())
+	}
+	root, err := plugin.Scan(request)
 	if err != nil {
 		return Session{}, err
 	}
-	if !info.IsDir() && !info.Mode().IsRegular() {
-		return Session{}, errors.New("backup source must be a directory or regular file")
+	if (!root.SingleFile && root.Directory != abs) || (root.SingleFile && root.Directory != filepath.Dir(abs)) {
+		return Session{}, errors.New("filesystem plugin returned an invalid source root")
 	}
-	root := abs
-	if !info.IsDir() {
-		root = filepath.Dir(abs)
-	}
-	inStorage, err := s.sourceExclusion(abs)
-	if err != nil {
-		return Session{}, err
-	}
-	session := Session{Version: Version(), Platform: Platform(), Directory: portable(root), Started: timestamp(startedAt), Files: []string{}}
-	if !info.IsDir() {
+	session := Session{Version: Version(), Platform: Platform(), Directory: portable(root.Directory), Started: timestamp(startedAt), Files: []string{}}
+	if root.SingleFile {
 		session.Source = portable(abs)
+	}
+	var progressMu sync.Mutex
+	completed, discovered, errorCount := 0, 0, 0
+	added := map[string]bool{}
+	var addedBytes int64
+	scanning := true
+	report := func(name string) {
+		if s.progress != nil {
+			s.progress(progressUpdate{
+				operation: "Backup", done: completed, total: discovered, current: name,
+				errors: errorCount, addedBytes: addedBytes, scanning: scanning,
+			})
+		}
 	}
 	fail := func(name string, err error) {
 		msg := fmt.Sprintf("%s: %v", portable(name), err)
 		session.Errors = append(session.Errors, msg)
 		s.logger.Printf("error %s", msg)
 	}
+	scanFailure := func(name string, err error) {
+		fail(name, err)
+		progressMu.Lock()
+		errorCount++
+		report(name)
+		progressMu.Unlock()
+	}
 	reportConflict := func(name string, directory bool) bool {
 		if earlier := previous.conflict(name, directory); earlier != "" {
-			fail(name, fmt.Errorf("source path changed during backup; conflicts with earlier saved path %q", earlier))
+			scanFailure(name, fmt.Errorf("source path changed during backup; conflicts with earlier saved path %q", earlier))
 			return true
 		}
 		return false
 	}
 	type sourceFile struct {
-		name string
-		info os.FileInfo
-		err  error
+		name   string
+		entry  sourceplugin.Entry
+		err    error
+		result backupFileResult
 	}
-	var sources []sourceFile
-	s.report("Backup", 0, -1, abs)
-	err = filepath.WalkDir(abs, func(name string, d os.DirEntry, walkErr error) error {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		if walkErr != nil {
-			if reportConflict(name, d != nil && d.IsDir()) {
-				return nil
+	var sources []*sourceFile
+	workers := s.workers
+	if workers < 1 {
+		workers = defaultWorkers
+	}
+	available := sync.NewCond(&progressMu)
+	next := 0
+	var group sync.WaitGroup
+	report(abs)
+	work := func() {
+		for {
+			progressMu.Lock()
+			for next == len(sources) && scanning && ctx.Err() == nil {
+				available.Wait()
 			}
-			if d != nil && d.IsDir() {
-				fail(name, walkErr)
+			if ctx.Err() != nil || next == len(sources) {
+				progressMu.Unlock()
+				return
+			}
+			file := sources[next]
+			next++
+			progressMu.Unlock()
+			result := &file.result
+			if saved, ok := previous.result(file.name); ok {
+				*result = saved
+			} else if file.err != nil {
+				result.id, result.err = s.failedIdentity(file.entry.Metadata, sourceFailure(file.err))
 			} else {
-				sources = append(sources, sourceFile{name: name, err: walkErr})
+				result.id, result.err = s.backupStream(file.entry.Metadata, &result.writes, func() (backupInput, error) {
+					input, err := plugin.Open(file.entry.ID)
+					if err != nil {
+						return backupInput{}, pluginReadError(err)
+					}
+					return backupInput{Reader: pluginFile{input}, close: input.Close, check: func() error {
+						return pluginReadError(input.Check())
+					}}, nil
+				})
 			}
-			return nil
-		}
-		if name != abs || !info.IsDir() {
-			rel, err := filepath.Rel(root, name)
-			if err != nil {
-				return err
+			progressMu.Lock()
+			completed++
+			if result.err != nil {
+				errorCount++
 			}
-			if excluded(excludes, portable(rel), d.IsDir()) {
-				s.logger.Printf("skip path=%q reason=excluded", portable(name))
-				if d.IsDir() {
-					return filepath.SkipDir
+			for id, size := range result.writes.added {
+				if !added[id] {
+					added[id] = true
+					addedBytes += size
 				}
-				return nil
 			}
+			report(file.name)
+			progressMu.Unlock()
 		}
-		if inStorage(name, d) {
-			s.logger.Printf("skip path=%q reason=storage-or-agent-state", portable(name))
-			if d.IsDir() {
-				return filepath.SkipDir
-			}
-			return nil
+	}
+	enqueue := func(file *sourceFile) error {
+		progressMu.Lock()
+		sources = append(sources, file)
+		if len(sources) <= workers {
+			group.Go(work)
 		}
-		if d.IsDir() {
-			if reportConflict(name, true) {
-				return filepath.SkipDir
-			}
-			s.logger.Printf("directory path=%q", portable(name))
-			return nil
-		}
-		info, err := os.Stat(name)
-		if err != nil {
-			if !reportConflict(name, false) {
-				sources = append(sources, sourceFile{name: name, err: err})
-			}
-			return nil
-		}
-		if !info.Mode().IsRegular() {
-			s.logger.Printf("skip path=%q reason=not_regular_file", portable(name))
-			return nil
-		}
-		if reportConflict(name, false) {
-			return nil
-		}
-		sources = append(sources, sourceFile{name: name, info: info})
-		s.report("Backup", len(sources), -1, name)
-		return nil
+		discovered++
+		report(file.name)
+		available.Signal()
+		progressMu.Unlock()
+		return ctx.Err()
+	}
+	err = scanPlugin(plugin, root, abs, reportConflict, scanFailure, func(name string, entry sourceplugin.Entry, err error) error {
+		return enqueue(&sourceFile{name: name, entry: entry, err: err})
 	})
+	progressMu.Lock()
+	scanning = false
+	if err == nil {
+		report(abs)
+	}
+	available.Broadcast()
+	progressMu.Unlock()
+	group.Wait()
 	if err != nil {
 		return Session{}, err
 	}
-	current := abs
-	if len(sources) > 0 {
-		current = sources[0].name
-	}
-	s.reportBackup(0, len(sources), current, len(session.Errors), 0)
-	results := make([]backupFileResult, len(sources))
-	var progressMu sync.Mutex
-	completed := 0
-	added := map[string]bool{}
-	var addedBytes int64
-	errorCount := len(session.Errors)
-	parallelFiles(ctx, len(sources), s.workers, func(i int) {
-		file := sources[i]
-		progressMu.Lock()
-		s.reportBackup(completed, len(sources), file.name, errorCount, addedBytes)
-		progressMu.Unlock()
-		if saved, ok := previous.result(file.name); ok {
-			results[i] = saved
-			return
-		}
-		if file.err != nil {
-			results[i].id, results[i].err = s.failedFile(file.name, file.info, sourceFailure(file.err))
-		} else {
-			results[i].id, results[i].err = s.backupFileTracked(file.name, file.info, &results[i].writes)
-		}
-	}, func(i, done int) {
-		progressMu.Lock()
-		completed = done
-		if results[i].err != nil {
-			errorCount++
-		}
-		for id, size := range results[i].writes.added {
-			if !added[id] {
-				added[id] = true
-				addedBytes += size
-			}
-		}
-
-		s.reportBackup(done, len(sources), sources[i].name, errorCount, addedBytes)
-		progressMu.Unlock()
-	})
 	if err := ctx.Err(); err != nil {
 		return Session{}, err
 	}
@@ -470,9 +458,10 @@ func (s *Agent) backupSource(dir string, summary *backupSummary, excludes []excl
 		summary.addedBytes = addedBytes
 	}
 	// Preserve traversal order regardless of worker completion order.
-	for i, result := range results {
+	for _, file := range sources {
+		result := file.result
 		if previous != nil {
-			previous.remember(sources[i].name, result)
+			previous.remember(file.name, result)
 		}
 		if summary != nil {
 			summary.writes += result.writes.publications
@@ -483,16 +472,14 @@ func (s *Agent) backupSource(dir string, summary *backupSummary, excludes []excl
 				if result.writes.reused {
 					summary.reused++
 				}
-				if sources[i].info != nil {
-					summary.logicalBytes += sources[i].info.Size()
-				}
+				summary.logicalBytes += file.entry.Metadata.Size
 				if result.writes.newFile {
 					summary.newFiles++
 				}
 			}
 		}
 		if result.err != nil {
-			fail(sources[i].name, result.err)
+			fail(file.name, result.err)
 		}
 		if result.id != "" {
 			session.Files = append(session.Files, result.id)
@@ -502,12 +489,78 @@ func (s *Agent) backupSource(dir string, summary *backupSummary, excludes []excl
 	if len(session.Errors) > 0 {
 		session.Status = sessionCompletedWithErrors
 	}
-	for _, result := range results {
+	for _, file := range sources {
+		result := file.result
 		if result.err != nil && (!isSourceFailure(result.err) || result.id == "") {
 			session.Status = sessionFailed
 		}
 	}
 	return session, nil
+}
+
+// scanPlugin consumes discovery batches while workers issue independent reads.
+func scanPlugin(plugin *sourceplugin.Client, root sourceplugin.ScanRoot, abs string, conflict func(string, bool) bool, failure func(string, error), enqueue func(string, sourceplugin.Entry, error) error) error {
+	var skipped string
+	for {
+		reply, err := plugin.Next()
+		if err != nil {
+			return err
+		}
+		for _, entry := range reply.Entries {
+			if entry.Path != "." && !validRelative(entry.Path) {
+				return fmt.Errorf("invalid path from filesystem plugin: %q", entry.Path)
+			}
+			name := filepath.Join(root.Directory, filepath.FromSlash(entry.Path))
+			if !within(abs, name) || (entry.Path == "." && !entry.Directory) {
+				return fmt.Errorf("path outside filesystem plugin source: %q", entry.Path)
+			}
+			if skipped != "" && within(skipped, name) {
+				continue
+			}
+			if conflict(name, entry.Directory) {
+				if entry.Directory {
+					skipped = name
+				}
+				continue
+			}
+			if entry.Directory {
+				if entry.Error != "" {
+					failure(name, errors.New(entry.Error))
+				}
+				continue
+			}
+			entry.Metadata.Path = portable(name)
+			var readErr error
+			if entry.Error != "" {
+				readErr = errors.New(entry.Error)
+			}
+			if err := enqueue(name, entry, readErr); err != nil {
+				return err
+			}
+		}
+		if reply.Error != "" {
+			return errors.New(reply.Error)
+		}
+		if reply.Done {
+			return nil
+		}
+	}
+}
+
+type pluginFile struct{ *sourceplugin.File }
+
+func (f pluginFile) Read(p []byte) (int, error) {
+	n, err := f.File.Read(p)
+	return n, pluginReadError(err)
+}
+
+// A disconnected plugin is a failed backup, not a per-file source error.
+func pluginReadError(err error) error {
+	var serverError rpc.ServerError
+	if errors.As(err, &serverError) {
+		return sourceFailure(err)
+	}
+	return err
 }
 
 type savedBackup struct {

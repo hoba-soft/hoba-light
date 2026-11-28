@@ -2,7 +2,6 @@ package agent
 
 import (
 	"bytes"
-	"encoding/hex"
 	"io"
 	"os"
 	"path/filepath"
@@ -39,7 +38,7 @@ func TestEncryptedBackupMixedKeysPartialRestore(t *testing.T) {
 	writeFile(t, filepath.Join(src, "b"), bytes.Repeat([]byte("B data"), 10000))
 	sid, err := a.backup(src)
 	must(t, err)
-	if string(readFile(t, a.object(sid))[:4]) != "HES1" {
+	if string(readFile(t, a.object(sid))[:4]) != "HES2" {
 		t.Fatal("session not encrypted")
 	}
 	var session Session
@@ -258,11 +257,12 @@ func TestSourceEncryptionProfiles(t *testing.T) {
 				}
 				for _, id := range []string{fid, f.ContentChunks()[0].Blob} {
 					b := readFile(t, a.object(id))
-					if expected == nil {
-						if bytes.HasPrefix(b, []byte("HE")) {
-							t.Fatal("unexpected encryption")
-						}
-					} else if len(b) < objectcrypto.HeaderSize || hex.EncodeToString(b[29:61]) != expected.Fingerprint {
+					profile, err := objectcrypto.HeaderProfile(id, bytes.NewReader(b))
+					must(t, err)
+					if expected == nil && profile != nil {
+						t.Fatal("unexpected encryption")
+					}
+					if expected != nil && (profile == nil || profile.Fingerprint != expected.Fingerprint) {
 						t.Fatal("wrong source key", id)
 					}
 				}
@@ -307,7 +307,7 @@ func TestExplicitSourceEncryptionInheritanceAndOverlap(t *testing.T) {
 	dirs := []config.Source{{Path: source, Encryption: &p}}
 	saved, e := a.runBackup(dirs, file, "", io.Discard, io.Discard, nil)
 	must(t, e)
-	if len(saved.session.Files) != 1 || !bytes.HasPrefix(readFile(t, a.object(saved.session.Files[0])), []byte("HEF1")) {
+	if len(saved.session.Files) != 1 || !bytes.HasPrefix(readFile(t, a.object(saved.session.Files[0])), []byte("HEF2")) {
 		t.Fatal("explicit file lost inherited encryption")
 	}
 	// Ambiguous overlap must not silently select a key based on source order.

@@ -20,7 +20,8 @@ type mcpBackupStatusArgs struct {
 
 type mcpBackupProgress struct {
 	Processed  int    `json:"processed"`
-	Total      int    `json:"total" jsonschema:"-1 means scanning"`
+	Total      int    `json:"total" jsonschema:"Files discovered so far"`
+	Scanning   bool   `json:"scanning"`
 	Current    string `json:"current,omitempty"`
 	Errors     int    `json:"errors"`
 	AddedBytes int64  `json:"added_bytes"`
@@ -81,7 +82,7 @@ func (j *backupJobs) start(lifetime context.Context, work func(context.Context, 
 			status := j.results[id]
 			status.Progress = &mcpBackupProgress{
 				Processed: update.done, Total: update.total, Current: portable(update.current),
-				Errors: update.errors, AddedBytes: update.addedBytes,
+				Errors: update.errors, AddedBytes: update.addedBytes, Scanning: update.scanning,
 			}
 			j.results[id] = status
 			j.mu.Unlock()

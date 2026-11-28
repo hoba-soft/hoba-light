@@ -22,7 +22,7 @@ func TestBackupSourceErrorsAreFullyRecorded(t *testing.T) {
 			s := newStore(t, filepath.Join(root, "store"))
 			removed := false
 			s.progress = func(p progressUpdate) {
-				if p.total >= 0 && !removed {
+				if p.scanning && p.current == missing && !removed {
 					removed = true
 					must(t, os.Remove(missing))
 				}

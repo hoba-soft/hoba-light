@@ -62,6 +62,10 @@ func TestStandaloneStorageURL(t *testing.T) {
 	if len(ids) != 2 {
 		t.Fatal(ids)
 	}
+	first, second := c.session(ids[0]), c.session(ids[1])
+	if len(first.Files) != 1 || len(second.Files) != 1 || first.Files[0] != second.Files[0] {
+		t.Fatalf("plugin transports produced different file identities: %v and %v", first.Files, second.Files)
+	}
 	for i, binary := range []string{testBinary, standaloneAgentBinary} {
 		c.binary = binary
 		destination := filepath.Join(c.root, filepath.Base(binary)+"-recovery")

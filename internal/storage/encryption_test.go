@@ -39,12 +39,12 @@ func TestEncryptedMaintenanceRepairAndDelete(t *testing.T) {
 	must(t, s.trashObject(bid, "broken"))
 	var report bytes.Buffer
 	must(t, s.verify([]string{sid, "--repair"}, &report))
-	if string(readFile(t, s.object(bid))[:4]) != "HEB1" {
+	if string(readFile(t, s.object(bid))[:4]) != "HEB2" {
 		t.Fatal("repair changed representation")
 	}
 	// Missing keys cannot justify replacement, even when valid trash copies exist.
 	must(t, s.trashObject(bid, "broken"))
-	writeFile(t, s.object(bid), []byte("HEB1invalid"))
+	writeFile(t, s.object(bid), []byte("HEB2invalid"))
 	original := readFile(t, s.object(bid))
 	ring := s.crypto
 	s.crypto = nil
@@ -61,7 +61,7 @@ func TestEncryptedMaintenanceRepairAndDelete(t *testing.T) {
 	must(t, s.verify([]string{sid, "--repair"}, io.Discard))
 	next, e := s.deletePath(sid, "remove", io.Discard)
 	must(t, e)
-	if string(readFile(t, s.object(next))[:4]) != "HES1" {
+	if string(readFile(t, s.object(next))[:4]) != "HES2" {
 		t.Fatal("delete leaked plaintext session")
 	}
 	must(t, s.verify([]string{next}, io.Discard))

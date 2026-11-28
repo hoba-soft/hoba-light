@@ -1,25 +1,23 @@
-// Package objectcrypto implements the versioned HEB1/HEF1/HES1 envelope.
+// Package objectcrypto implements the versioned HEB2/HEF2/HES2 envelope.
 package objectcrypto
 
 import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/pbkdf2"
 	"crypto/rand"
 	"crypto/sha256"
-	"encoding/binary"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"sync"
-
-	"github.com/secure-io/sio-go"
-	"golang.org/x/crypto/argon2"
 )
 
-const HeaderSize = 81
+const HeaderSize = 88
+const defaultIterations = 600000
 
 var (
 	ErrKey    = errors.New("no matching key candidate; object not verified (header may be damaged)")
@@ -36,38 +34,41 @@ func Unverified(err error) bool {
 type Profile struct {
 	Enabled     *bool  `yaml:"enabled,omitempty"`
 	Salt        string `yaml:"salt"`
-	Memory      uint32 `yaml:"memory_kib"`
 	Iterations  uint32 `yaml:"iterations"`
-	Parallelism uint8  `yaml:"parallelism"`
 	Fingerprint string `yaml:"fingerprint"`
 }
 
 func (p Profile) Validate() error {
 	salt, e := hex.DecodeString(p.Salt)
 	id, e2 := hex.DecodeString(p.Fingerprint)
-	if e != nil || len(salt) != 16 || e2 != nil || len(id) != 32 || p.Memory < 8192 || p.Memory > 262144 || p.Iterations < 1 || p.Iterations > 6 || p.Parallelism < 1 || p.Parallelism > 8 {
+	if e != nil || len(salt) != 16 || e2 != nil || len(id) != 32 || p.Iterations < 10000 || p.Iterations > 2000000 {
 		return fmt.Errorf("%w: invalid key profile", ErrFormat)
 	}
 	return nil
 }
 func fingerprint(key []byte) string {
-	sum := sha256.Sum256(append([]byte("hobalight-key-v1\x00"), key...))
+	sum := sha256.Sum256(append([]byte("hobalight-key-v2\x00"), key...))
 	return hex.EncodeToString(sum[:])
 }
-func derive(password string, p Profile) []byte {
+func derive(password string, p Profile) ([]byte, error) {
 	salt, _ := hex.DecodeString(p.Salt)
-	return argon2.IDKey([]byte(password), salt, p.Iterations, p.Memory, p.Parallelism, 32)
+	return pbkdf2.Key(sha256.New, password, salt, int(p.Iterations), 32)
 }
+
 func NewProfile(password string) (Profile, error) {
 	if password == "" {
 		return Profile{}, errors.New("password must not be empty")
 	}
 	salt := make([]byte, 16)
-	if _, e := rand.Read(salt); e != nil {
-		return Profile{}, e
+	if _, err := rand.Read(salt); err != nil {
+		return Profile{}, err
 	}
-	p := Profile{Salt: hex.EncodeToString(salt), Memory: 65536, Iterations: 3, Parallelism: 4}
-	p.Fingerprint = fingerprint(derive(password, p))
+	p := Profile{Salt: hex.EncodeToString(salt), Iterations: defaultIterations}
+	key, err := derive(password, p)
+	if err != nil {
+		return Profile{}, err
+	}
+	p.Fingerprint = fingerprint(key)
 	return p, nil
 }
 
@@ -171,7 +172,7 @@ func (r *Ring) key(p Profile) ([]byte, error) {
 	if k := r.keys[p.Fingerprint]; k != nil {
 		return k, nil
 	}
-	cache := fmt.Sprintf("%s:%d:%d:%d", p.Salt, p.Memory, p.Iterations, p.Parallelism)
+	cache := fmt.Sprintf("%s:%d", p.Salt, p.Iterations)
 	keys, ok := r.derived[cache]
 	if !ok {
 		if len(r.profiles) >= 64 {
@@ -181,16 +182,19 @@ func (r *Ring) key(p Profile) ([]byte, error) {
 		keys = map[string][]byte{}
 		r.derived[cache] = keys
 	}
-	evaluate := func() []byte {
+	evaluate := func() ([]byte, error) {
 		for _, password := range r.passwords[r.derivedCount[cache]:] {
-			k := derive(password, p)
+			k, err := derive(password, p)
+			if err != nil {
+				return nil, err
+			}
 			keys[fingerprint(k)] = k
 		}
 		r.derivedCount[cache] = len(r.passwords)
-		return keys[p.Fingerprint]
+		return keys[p.Fingerprint], nil
 	}
-	if k := evaluate(); k != nil {
-		return k, nil
+	if k, err := evaluate(); k != nil || err != nil {
+		return k, err
 	}
 	if r.prompt == nil || r.skipped[p.Fingerprint] {
 		return nil, ErrKey
@@ -218,8 +222,8 @@ func (r *Ring) key(p Profile) ([]byte, error) {
 			}
 			r.passwords = append(r.passwords, password)
 		}
-		if k := evaluate(); k != nil {
-			return k, nil
+		if k, err := evaluate(); k != nil || err != nil {
+			return k, err
 		}
 	}
 	r.skipped[p.Fingerprint] = true
@@ -249,61 +253,67 @@ func (r *Ring) Encrypt(id string, input io.Reader) (io.Reader, error) {
 	if err != nil {
 		return nil, err
 	}
-	h := make([]byte, HeaderSize)
-	copy(h, []byte{'H', 'E', id[64], '1'})
-	salt, _ := hex.DecodeString(p.Salt)
-	copy(h[4:20], salt)
-	binary.BigEndian.PutUint32(h[20:24], p.Memory)
-	binary.BigEndian.PutUint32(h[24:28], p.Iterations)
-	h[28] = p.Parallelism
-	kid, _ := hex.DecodeString(p.Fingerprint)
-	copy(h[29:61], kid)
-	if _, err = rand.Read(h[61:]); err != nil {
+	header := make([]byte, HeaderSize)
+	copy(header, []byte{'H', 'E', id[64], '2'})
+	copy(header[4:56], p.profileBytes())
+	if _, err := rand.Read(header[56:]); err != nil {
 		return nil, err
 	}
-	stream, err := sio.XChaCha20Poly1305.Stream(key)
+	stream, err := newRecordStream(input, key, header, id, true)
 	if err != nil {
 		return nil, err
 	}
-	return io.MultiReader(bytes.NewReader(h), stream.EncryptReader(input, h[61:], h)), nil
+	return io.MultiReader(bytes.NewReader(header), stream), nil
 }
+
 func (r *Ring) decrypt(id string, input io.Reader) (io.Reader, bool, error) {
 	b := bufio.NewReader(input)
 	magic, err := b.Peek(2)
 	if err != nil && err != io.EOF {
 		return nil, false, err
 	}
-	if !bytes.Equal(magic, []byte("HE")) {
+	if string(magic) != "HE" {
 		return b, false, nil
 	}
-	h := make([]byte, HeaderSize)
-	if _, err = io.ReadFull(b, h); err != nil {
+	header := make([]byte, HeaderSize)
+	if _, err := io.ReadFull(b, header); err != nil {
 		return nil, true, fmt.Errorf("%w: truncated header", ErrFormat)
 	}
-	if len(id) != 65 || h[2] != id[64] || !bytes.ContainsRune([]byte("BFS"), rune(h[2])) || h[3] != '1' {
-		return nil, true, ErrFormat
+	p, err := parseHeader(id, header)
+	if err != nil {
+		return nil, true, err
 	}
-	p := Profile{Salt: hex.EncodeToString(h[4:20]), Memory: binary.BigEndian.Uint32(h[20:24]), Iterations: binary.BigEndian.Uint32(h[24:28]), Parallelism: h[28], Fingerprint: hex.EncodeToString(h[29:61])}
 	key, err := r.key(p)
 	if err != nil {
 		return nil, true, err
 	}
-	stream, err := sio.XChaCha20Poly1305.Stream(key)
-	if err != nil {
-		return nil, true, err
-	}
-	return authReader{stream.DecryptReader(b, h[61:], h)}, true, nil
+	stream, err := newRecordStream(b, key, header, id, false)
+	return stream, true, err
 }
 
-type authReader struct{ io.Reader }
-
-func (a authReader) Read(p []byte) (int, error) {
-	n, e := a.Reader.Read(p)
-	if errors.Is(e, sio.NotAuthentic) {
-		e = ErrAuth
+func parseHeader(id string, header []byte) (Profile, error) {
+	if len(header) != HeaderSize || len(id) != 65 || header[2] != id[64] ||
+		!bytes.ContainsRune([]byte("BFS"), rune(id[64])) || header[3] != '2' {
+		return Profile{}, ErrFormat
 	}
-	return n, e
+	p := profileFromBytes(header[4:56])
+	return p, p.Validate()
 }
+
+// HeaderProfile identifies the profile. The header is authenticated on decode.
+func HeaderProfile(id string, input io.ReaderAt) (*Profile, error) {
+	var header [HeaderSize]byte
+	n, err := input.ReadAt(header[:], 0)
+	if err != nil && err != io.EOF {
+		return nil, err
+	}
+	if n < 2 || string(header[:2]) != "HE" {
+		return nil, nil
+	}
+	p, err := parseHeader(id, header[:n])
+	return &p, err
+}
+
 func (r *Ring) Decode(id string, data []byte) ([]byte, error) {
 	reader, _, err := r.decrypt(id, bytes.NewReader(data))
 	if err != nil {

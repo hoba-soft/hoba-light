@@ -36,10 +36,10 @@ func newBackupDisplay(out io.Writer, source string) *backupDisplay {
 func (d *backupDisplay) update(p progressUpdate) {
 	previous := d.progress
 	d.progress = p
-	if p.total >= 0 && p.done == p.total {
+	if !p.scanning && p.total >= 0 && p.done == p.total {
 		return
 	} // Finalize only after publishing the session.
-	if time.Since(d.last) < 150*time.Millisecond && previous.total == p.total {
+	if time.Since(d.last) < 150*time.Millisecond && previous.scanning == p.scanning && !(previous.total == 0 && p.total > 0) {
 		return
 	}
 	d.draw("Backing up: "+d.source, false)

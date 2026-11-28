@@ -28,7 +28,7 @@ func openConfiguredAgent(ctx context.Context, c Config, transport Transport) (*A
 	if err != nil {
 		return nil, nil, err
 	}
-	s := New(client, localRoot)
+	s := New(client, localRoot, transport.Source)
 	s.crypto = ring
 	s.cacheDir = cacheDirectory(c.Path, c.Storage)
 	sensitive := ring.Sensitive()

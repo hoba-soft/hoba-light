@@ -21,10 +21,12 @@ if [[ "$system" == linux ]]; then
   echo 'keep user data' > "$test_home/.hobalight/preserve"
   sudo dpkg -i "$current/$base.deb"
   check_version /usr/bin/hobalight-storage "$version"
+  test -x /usr/bin/hobalight-plugin-fs
   cmp "$test_home/config.before" "$test_home/.hobalight/hobalight.conf"
   sudo dpkg -r hoba-light
   test ! -e /usr/bin/hobalight-agent
   test ! -e /usr/bin/hobalight-storage
+  test ! -e /usr/bin/hobalight-plugin-fs
   cmp "$test_home/config.before" "$test_home/.hobalight/hobalight.conf"
   test -f "$test_home/.hobalight/preserve"
   # Native arm64 and amd64 Fedora images exercise RPM transactions too.
@@ -37,10 +39,11 @@ else
   echo 'keep user data' > "$test_home/.hobalight/preserve"
   sudo installer -pkg "$current/$base.pkg" -target /
   check_version /usr/local/bin/hobalight-storage "$version"
+  test -x /usr/local/bin/hobalight-plugin-fs
   cmp "$test_home/config.before" "$test_home/.hobalight/hobalight.conf"
   test -f "$test_home/.hobalight/preserve"
   # macOS receipts do not offer file removal; remove only package-owned paths.
-  sudo rm /usr/local/bin/hobalight /usr/local/bin/hobalight-storage /usr/local/bin/hobalight-agent
+  sudo rm /usr/local/bin/hobalight /usr/local/bin/hobalight-storage /usr/local/bin/hobalight-agent /usr/local/bin/hobalight-plugin-fs
   sudo rm -rf /usr/local/share/doc/hobalight
   sudo pkgutil --forget com.hoba-soft.hobalight
   cmp "$test_home/config.before" "$test_home/.hobalight/hobalight.conf"

@@ -12,6 +12,8 @@ communicates over an in-memory pipe. Use `hobalight storage-info` for storage se
 The `backup --force` option has been removed.
 
 The separate `hobalight-agent` and `hobalight-storage` commands are also available.
+Keep `hobalight-plugin-fs` beside `hobalight-agent` for backups.
+The combined `hobalight` binary includes the filesystem plugin.
 
 Current versions read older sessions. Before downgrading, check the target
 version's support for combined sessions and chunked file metadata. Releases
@@ -25,7 +27,7 @@ Commands are installed in `/usr/local/bin`.
 To uninstall:
 
 ```sh
-sudo rm /usr/local/bin/hobalight /usr/local/bin/hobalight-agent /usr/local/bin/hobalight-storage
+sudo rm /usr/local/bin/hobalight /usr/local/bin/hobalight-agent /usr/local/bin/hobalight-storage /usr/local/bin/hobalight-plugin-fs
 sudo rm -rf /usr/local/share/doc/hobalight
 sudo pkgutil --forget com.hoba-soft.hobalight
 ```

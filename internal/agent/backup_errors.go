@@ -1,10 +1,8 @@
 package agent
 
 import (
-	"context"
 	"errors"
 	"fmt"
-	"io"
 )
 
 const (
@@ -21,22 +19,6 @@ func sourceFailure(err error) error { return &sourceBackupError{err} }
 func isSourceFailure(err error) bool {
 	var source *sourceBackupError
 	return errors.As(err, &source)
-}
-
-type sourceReader struct {
-	io.Reader
-	ctx context.Context
-}
-
-func (r sourceReader) Read(p []byte) (int, error) {
-	if err := r.ctx.Err(); err != nil {
-		return 0, err
-	}
-	n, err := r.Reader.Read(p)
-	if err != nil && err != io.EOF {
-		err = sourceFailure(err)
-	}
-	return n, err
 }
 
 // A failed report is best effort: storage may no longer accept any writes.
