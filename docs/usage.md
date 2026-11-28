@@ -27,10 +27,13 @@ and `unc/` for Windows network paths. Existing sessions keep their layout.
 
 Run `hobalight browse` for sessions from newest to oldest. Press Enter
 to open a session and Tab to switch to the combined file tree. The tree fills
-in as sessions load. Open a file to see its versions and press `r` to restore
-the selected version. Encrypted data uses passwords from the environment first
-and prompts in the terminal when needed. Set passwords before opening the
-combined tree with Tab.
+in as sessions load. In a session, select a file. In the combined tree, open
+a file and select a version. Press Enter to preview it, `r` to restore it,
+or `o` to restore it and open it in the default application.
+The preview loads data as you scroll. Binary files open in hex. Press `x`
+for hex or `t` for text.
+Encrypted data uses passwords from the environment first and prompts in the
+terminal when needed. Set passwords before opening the combined tree with Tab.
 Use `hobalight ./list` for a directory named `list`; command names take priority.
 
 Encryption is optional. Empty directories and file permissions are not saved.
