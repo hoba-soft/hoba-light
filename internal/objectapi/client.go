@@ -23,12 +23,30 @@ type Client struct {
 	Context context.Context
 }
 
-func New(address string) (*Client, error) {
+// StorageURL distinguishes network endpoints from local repository paths.
+// An explicit HTTP(S) scheme must be a valid URL, even if its slashes are missing.
+func StorageURL(address string) (*url.URL, error) {
+	scheme, _, hasColon := strings.Cut(address, ":")
+	if !strings.Contains(address, "://") &&
+		!(hasColon && (strings.EqualFold(scheme, "http") || strings.EqualFold(scheme, "https"))) {
+		return nil, nil
+	}
 	u, err := url.Parse(address)
-	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.RawQuery != "" || u.Fragment != "" || u.User != nil {
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" || u.ForceQuery || u.RawQuery != "" || u.Fragment != "" || u.User != nil {
 		return nil, fmt.Errorf("invalid storage URL %q", address)
 	}
-	return &Client{base: strings.TrimRight(address, "/"), HTTP: &http.Client{Timeout: 30 * time.Minute}, Context: context.Background()}, nil
+	return u, nil
+}
+
+func New(address string) (*Client, error) {
+	u, err := StorageURL(address)
+	if err != nil {
+		return nil, err
+	}
+	if u == nil {
+		return nil, fmt.Errorf("invalid storage URL %q", address)
+	}
+	return &Client{base: strings.TrimRight(u.String(), "/"), HTTP: &http.Client{Timeout: 30 * time.Minute}, Context: context.Background()}, nil
 }
 func (c *Client) request(method, path string, body io.ReadSeeker) (*http.Response, error) {
 	// A bounded wait prevents an unreachable/busy repository hanging the CLI forever.

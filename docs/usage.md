@@ -1,6 +1,6 @@
 # Usage
 
-Use `hobalight` for backups and restores, and `hobalight-storage` for maintenance. Run `hobalight --help` for all commands and options.
+Use `hobalight` for backups, restores and local maintenance. Run `hobalight --help` for commands and options.
 
 ## Start
 
@@ -71,7 +71,7 @@ Command paths use the working directory. Use `/` in Windows YAML paths.
 Use `hobalight --config /path/to/hobalight.conf <command>` for another config.
 A `hobalight.conf` beside the executable also takes priority over the home config.
 `hobalight info` shows the config path, storage endpoint and transport.
-Use `hobalight-storage info` on the storage host for repository settings,
+Use `hobalight storage-info` for local repository settings,
 locks and disk usage.
 
 Settings can also be set with `HOBALIGHT_CONFIG`, `HOBALIGHT_STORAGE`,
@@ -189,14 +189,14 @@ stay in UTC; display and date filtering use the computer's local time zone.
 Optional session retention is applied only by `gc` (also shown by `gc --dry-run`):
 
 ```sh
-hobalight-storage --storage /path/to/backups --retention-days 30 --retention-sessions 10 gc --dry-run
+hobalight --retention-days 30 --retention-sessions 10 gc --dry-run
 ```
 
 The standalone storage command accepts flags and environment variables.
 Use `HOBALIGHT_STORAGE` for the repository path, `HOBALIGHT_TRASH_RETENTION_DAYS`
 for trash retention (1–365000), or `HOBALIGHT_RETENTION='{days: 30, sessions: 10}'`
 for session retention (days 0–365000, sessions nonnegative). Flags take precedence.
-Combined maintenance commands still honor retention settings in older agent configs.
+Combined maintenance commands read retention settings from the agent config.
 
 For each source, keep sessions within the last 30 days **or** its 10 newest
 sessions in each status: completed, completed with errors, and failed.
@@ -244,4 +244,4 @@ Only one MCP backup runs at a time per process. Run IDs are local to that
 process. Disconnecting cancels an active backup. If the session was already
 published, find it with `list_sessions`. To continue reading a truncated file,
 pass the returned `next_offset` as `offset` to `read_file`.
-Storage maintenance commands remain in `hobalight-storage`.
+Run storage maintenance through the command line.

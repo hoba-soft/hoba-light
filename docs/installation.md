@@ -21,6 +21,17 @@ from before those formats may be unable to read newly created sessions.
 
 ## macOS
 
+### Homebrew
+
+```sh
+brew install hoba-soft/tap/hoba-light
+brew upgrade hoba-soft/tap/hoba-light
+```
+
+Homebrew also installs `hl` as a shortcut for `hobalight`.
+
+### Release package
+
 Open the `.pkg` file. Install a newer package the same way to update.
 Commands are installed in `/usr/local/bin`.
 

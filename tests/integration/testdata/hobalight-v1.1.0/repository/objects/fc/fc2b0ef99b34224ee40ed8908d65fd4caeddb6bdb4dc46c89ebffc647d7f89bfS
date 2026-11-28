@@ -1,0 +1,6 @@
+version: 1.1.0-98011183
+platform: darwin/arm64
+directory: /tmp/hobalight-v1.1.0-fixture/source
+started: "2026-11-28T18:41:45.094025Z"
+files:
+    - fe6749b2da41e8b5409121055967850fef8412a83f4331f85f66637ae83ada9aF

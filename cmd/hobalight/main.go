@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strconv"
 	"strings"
 
 	"github.com/hoba-soft/hoba-light/internal/agent"
@@ -21,41 +22,104 @@ func main() {
 }
 
 func run(args []string) int {
-	for i := 0; i < len(args); i++ {
-		switch args[i] {
-		case "--config", "--exclude", "--comment", "-c", "--storage", "--trash-retention-days", "--retention-days", "--retention-sessions":
-			i++
-			continue
-		case "--help", "--version":
+	line, err := splitCommandLine(args)
+	if err == nil {
+		if line.showHelp || line.showVersion {
+			return runAgent(line.agentFlags)
+		}
+		if len(line.command) == 0 {
 			return runAgent(args)
-		case "--":
-			if i+1 == len(args) {
-				return runAgent(args)
-			}
-			i++
-		default:
-			if strings.HasPrefix(args[i], "-") {
-				continue
-			}
 		}
-		switch args[i] {
+		switch line.command[0] {
 		case "serve":
-			fmt.Fprintln(os.Stderr, "serve belongs to hobalight-storage")
-			return 1
+			err = errors.New("serve belongs to hobalight-storage")
 		case "delete", "verify", "gc", "reencrypt", "storage-info":
-			if err := runMaintenance(args, i); err != nil {
-				fmt.Fprintln(os.Stderr, err)
-				return storage.ExitCode(err)
-			}
-			return 0
+			err = runMaintenance(line)
+		default:
+			return runAgent(args)
 		}
-		break
 	}
-	return runAgent(args)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return storage.ExitCode(err)
+	}
+	return 0
+}
+
+type commandLine struct {
+	command                  []string
+	agentFlags, storageFlags []string
+	configName               string
+	configSet                bool
+	showHelp, showVersion    bool
+}
+
+// splitCommandLine locates the command and separates its global options.
+func splitCommandLine(args []string) (commandLine, error) {
+	line := commandLine{configName: os.Getenv("HOBALIGHT_CONFIG")}
+	for len(args) > 0 {
+		arg := args[0]
+		if arg == "--" {
+			line.command = args[1:]
+			return line, nil
+		}
+		if arg == "-" || !strings.HasPrefix(arg, "-") {
+			line.command = args
+			return line, nil
+		}
+
+		name, value, attached := strings.Cut(arg, "=")
+		agentOption, storageOption := true, true
+		takesValue := false
+		switch name {
+		case "--config":
+			storageOption = false
+			takesValue = true
+		case "--storage", "--trash-retention-days", "--retention-days", "--retention-sessions":
+			agentOption = false
+			takesValue = true
+		case "--exclude", "--comment", "-c", "--c":
+			takesValue = true
+		case "--help", "--version":
+			enabled := true
+			if attached {
+				var err error
+				enabled, err = strconv.ParseBool(value)
+				if err != nil {
+					return line, fmt.Errorf("invalid boolean value %q for %s: %w", value, name, err)
+				}
+			}
+			if name == "--help" {
+				line.showHelp = enabled
+			} else {
+				line.showVersion = enabled
+			}
+		}
+
+		count := 1
+		if takesValue && !attached {
+			if len(args) < 2 {
+				return line, fmt.Errorf("flag needs an argument: %s", name)
+			}
+			count = 2
+			value = args[1]
+		}
+		if name == "--config" {
+			line.configName, line.configSet = value, true
+		}
+		if agentOption {
+			line.agentFlags = append(line.agentFlags, args[:count]...)
+		}
+		if storageOption {
+			line.storageFlags = append(line.storageFlags, args[:count]...)
+		}
+		args = args[count:]
+	}
+	return line, nil
 }
 
 func runAgent(args []string) int {
-	if err := agent.Run(args, "hobalight", selectTransport, sourceplugin.Embedded); err != nil {
+	if err := agent.Run(args, "hobalight", selectTransport, sourceplugin.Embedded, storage.CombinedHelp); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return agent.ExitCode(err)
 	}
@@ -63,7 +127,11 @@ func runAgent(args []string) int {
 }
 
 func selectTransport(endpoint string) (agent.Transport, error) {
-	if strings.Contains(endpoint, "://") {
+	address, err := objectapi.StorageURL(endpoint)
+	if err != nil {
+		return agent.Transport{}, err
+	}
+	if address != nil {
 		return agent.HTTPTransport(endpoint)
 	}
 	return agent.Transport{Name: "pipe", Connect: connectEmbedded}, nil
@@ -74,35 +142,23 @@ func connectEmbedded(ctx context.Context, endpoint string) (*objectapi.Client, s
 	return client, endpoint, closeStorage, err
 }
 
-func runMaintenance(args []string, commandIndex int) error {
-	name := os.Getenv("HOBALIGHT_CONFIG")
-	storageArgs := make([]string, 0, len(args))
-	for i := 0; i < commandIndex; i++ {
-		arg := args[i]
-		switch {
-		case arg == "--config":
-			i++
-			name = args[i]
-		case strings.HasPrefix(arg, "--config="):
-			name = strings.TrimPrefix(arg, "--config=")
-		default:
-			storageArgs = append(storageArgs, arg)
-			continue
-		}
-		if name == "" {
-			return errors.New("config path must not be empty")
-		}
+func runMaintenance(line commandLine) error {
+	if storage.PrintCommandHelp(os.Stdout, "hobalight", line.command) {
+		return nil
 	}
-	c, err := config.Load(name)
+	if line.configSet && line.configName == "" {
+		return errors.New("config path must not be empty")
+	}
+	c, err := config.Load(line.configName)
 	if err != nil {
 		return err
 	}
-	command := args[commandIndex]
+	command := line.command[0]
 	if command == "storage-info" {
 		command = "info"
 	}
-	storageArgs = append(storageArgs, command)
-	storageArgs = append(storageArgs, args[commandIndex+1:]...)
+	storageArgs := append(line.storageFlags, command)
+	storageArgs = append(storageArgs, line.command[1:]...)
 	return storage.RunWithDefaults(storageArgs, storage.Options{
 		Path: c.Storage, Retention: c.Retention, TrashRetentionDays: c.TrashRetentionDays,
 	})

@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"net"
 	"os"
 	"os/exec"
@@ -30,23 +31,8 @@ func requireLoopback(t *testing.T) {
 func TestStandaloneStorageURL(t *testing.T) {
 	requireLoopback(t)
 	c := newCLI(t)
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, storageBinary, "--storage", c.storage, "serve")
-	for _, entry := range os.Environ() {
-		if !strings.HasPrefix(strings.ToUpper(entry), "HOBALIGHT_") {
-			cmd.Env = append(cmd.Env, entry)
-		}
-	}
-	stdout, err := cmd.StdoutPipe()
-	must(t, err)
-	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
-	must(t, cmd.Start())
-	defer func() { cancel(); _ = cmd.Wait() }()
-	url, err := bufio.NewReader(stdout).ReadString('\n')
-	must(t, err)
-	env := map[string]string{"HOBALIGHT_STORAGE": strings.TrimSpace(url)}
+	url := startTestStorage(t, c.storage)
+	env := map[string]string{"HOBALIGHT_STORAGE": strings.Replace(strings.TrimSpace(url), "http:", "HtTp:", 1)}
 	writeFile(t, filepath.Join(c.source, "file"), []byte("remote storage"))
 	for _, binary := range []string{testBinary, standaloneAgentBinary} {
 		c.binary = binary
@@ -77,4 +63,66 @@ func TestStandaloneStorageURL(t *testing.T) {
 			t.Fatal("URL restore changed bytes")
 		}
 	}
+}
+
+func TestKnownFileRestoreDoesNotRequireSessionInventory(t *testing.T) {
+	c := newCLI(t)
+	writeFile(t, filepath.Join(c.source, "file"), []byte("recoverable bytes"))
+	c.ok("backup", c.source)
+	fileID := c.ids('F')[0]
+	var brokenBucket string
+	for i := 0; i < 256; i++ {
+		bucket := filepath.Join(c.storage, "objects", fmt.Sprintf("%02x", i))
+		if _, err := os.Stat(bucket); errors.Is(err, os.ErrNotExist) {
+			brokenBucket = bucket
+			break
+		}
+	}
+	if brokenBucket == "" {
+		t.Fatal("fixture has no unused object bucket")
+	}
+	writeFile(t, brokenBucket, []byte("unrelated damage"))
+
+	check := func(t *testing.T, env map[string]string) {
+		t.Helper()
+		dest := filepath.Join(c.root, "recovered-"+filepath.Base(t.Name()))
+		out, err := c.command(env, "restore-to", fileID, dest)
+		if err != nil {
+			t.Fatalf("known file restore failed: %v\n%s", err, out)
+		}
+		if got := string(readFile(t, filepath.Join(dest, "file"))); got != "recoverable bytes" {
+			t.Fatalf("wrong bytes: %q", got)
+		}
+		out, err = c.command(env, "list")
+		if err == nil || !strings.Contains(out, "object bucket is not a real directory") {
+			t.Fatalf("inventory did not report broken bucket: %v\n%s", err, out)
+		}
+	}
+	t.Run("local", func(t *testing.T) { check(t, nil) })
+	t.Run("remote", func(t *testing.T) {
+		requireLoopback(t)
+		url := startTestStorage(t, c.storage)
+		check(t, map[string]string{"HOBALIGHT_STORAGE": url})
+	})
+}
+
+func startTestStorage(t *testing.T, path string) string {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	t.Cleanup(cancel)
+	cmd := exec.CommandContext(ctx, storageBinary, "--storage", path, "serve")
+	for _, entry := range os.Environ() {
+		if !strings.HasPrefix(strings.ToUpper(entry), "HOBALIGHT_") {
+			cmd.Env = append(cmd.Env, entry)
+		}
+	}
+	stdout, err := cmd.StdoutPipe()
+	must(t, err)
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	must(t, cmd.Start())
+	t.Cleanup(func() { cancel(); _ = cmd.Wait() })
+	url, err := bufio.NewReader(stdout).ReadString('\n')
+	must(t, err)
+	return strings.TrimSpace(url)
 }

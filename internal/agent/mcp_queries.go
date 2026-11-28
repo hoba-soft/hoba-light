@@ -90,7 +90,7 @@ func listMCPSessions(_ context.Context, s *Agent, args mcpSessionsArgs) (mcpPage
 	if err := doMCPDate(s, args.Date); err != nil {
 		return mcpPage[mcpSession]{}, err
 	}
-	refs, err := s.browseReferences()
+	refs, err := s.browseReferences(nil)
 	if err != nil {
 		return mcpPage[mcpSession]{}, err
 	}

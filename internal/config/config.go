@@ -189,13 +189,11 @@ func LoadAt(name, binaryDirectory string) (Config, error) {
 		}
 		c.Storage = filepath.Join(home, filepath.FromSlash(c.Storage[1:]))
 	}
-	remote := strings.Contains(c.Storage, "://")
-	if remote {
-		if _, e := objectapi.New(c.Storage); e != nil {
-			return c, e
-		}
+	endpoint, err := objectapi.StorageURL(c.Storage)
+	if err != nil {
+		return c, err
 	}
-	if !remote && !filepath.IsAbs(c.Storage) {
+	if endpoint == nil && !filepath.IsAbs(c.Storage) {
 		c.Storage = filepath.Join(filepath.Dir(name), c.Storage)
 	}
 	for i := range c.Directories {
@@ -210,7 +208,7 @@ func LoadAt(name, binaryDirectory string) (Config, error) {
 			source.Path = filepath.Join(filepath.Dir(name), source.Path)
 		}
 	}
-	if !remote {
+	if endpoint == nil {
 		c.Storage, err = filepath.Abs(c.Storage)
 	}
 	return c, err

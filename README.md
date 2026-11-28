@@ -23,9 +23,9 @@ Filesystem discovery and backup run concurrently. The `workers` setting limits p
 
 ## Encryption
 
-Encryption is off by default. Set `encryption.enabled: true` in the agent config. On the first interactive backup, enter a password and confirm saving its fingerprint. For unattended use, supply the password through `HOBALIGHT_PASSWORD`.
+Encryption is off by default. Set `encryption.enabled: true` in the agent config. On the first interactive backup, enter a password and confirm saving its fingerprint. After saving the fingerprint, use `HOBALIGHT_PASSWORD` for unattended backups.
 
-Individual sources can override the global setting. Enabling encryption applies to new objects. Use `hobalight-storage reencrypt` to migrate existing active objects. See the [encryption guide](docs/encryption.md) for password slots, restore and key rotation.
+Individual sources can override the global setting. Enabling encryption applies to new objects. Use `hobalight reencrypt` to migrate existing active objects. See the [encryption guide](docs/encryption.md) for password slots, restore and key rotation.
 
 ## MCP
 

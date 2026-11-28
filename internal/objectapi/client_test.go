@@ -18,12 +18,24 @@ func TestURLValidation(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for _, address := range []string{"ftp://x", "http:///path", "/local", "https://x?a=b", "https://x/#part", "http://user:pass@x"} {
+	for _, address := range []string{"ftp://x", "http:///path", "/local", "https://x?a=b", "https://x/#part", "http://user:pass@x", "https://x/base?", "http://:8080"} {
 		if _, err := New(address); err == nil {
 			t.Fatalf("accepted %q", address)
 		}
 	}
 }
+func TestStorageURLKeepsLocalPaths(t *testing.T) {
+	for _, path := range []string{"./storage", "/var/lib/storage", `C:\backups`, "C:/backups"} {
+		if u, err := StorageURL(path); u != nil || err != nil {
+			t.Fatalf("local path %q became a URL: %v, %v", path, u, err)
+		}
+	}
+	u, err := StorageURL("HtTpS://example.test/storage")
+	if err != nil || u == nil || u.String() != "https://example.test/storage" {
+		t.Fatalf("mixed-case scheme: %v, %v", u, err)
+	}
+}
+
 func TestRetryRewindsUploadAndKeepsSameAPI(t *testing.T) {
 	for _, scheme := range []string{"http", "https"} {
 		t.Run(scheme, func(t *testing.T) {

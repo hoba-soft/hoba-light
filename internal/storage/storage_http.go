@@ -117,9 +117,5 @@ func OpenEmbedded(ctx context.Context, root string) (*objectapi.Client, func() e
 		stop()
 		repo.close()
 	})
-	if _, err := client.Sessions(); err != nil {
-		closeStorage()
-		return nil, nil, err
-	}
 	return client, func() error { closeStorage(); return nil }, nil
 }

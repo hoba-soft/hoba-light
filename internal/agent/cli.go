@@ -9,13 +9,14 @@ import (
 	"os/signal"
 	"path/filepath"
 	"strings"
+	"syscall"
 
 	cfg "github.com/hoba-soft/hoba-light/internal/config"
 	"github.com/hoba-soft/hoba-light/internal/sourceplugin"
 )
 
 // Run executes the command-line interface using the supplied storage and file source connections.
-func Run(args []string, name string, selectTransport func(endpoint string) (Transport, error), source sourceplugin.Connect) (result error) {
+func Run(args []string, name string, selectTransport func(endpoint string) (Transport, error), source sourceplugin.Connect, extraHelp string) (result error) {
 	// Go's flag parser accepts single-dash long names and implicit -h; reject
 	// those spellings while leaving option values and command operands intact.
 	for i := 0; i < len(args); i++ {
@@ -33,6 +34,7 @@ func Run(args []string, name string, selectTransport func(endpoint string) (Tran
 
 	global := flag.NewFlagSet(name, flag.ContinueOnError)
 	configName := os.Getenv("HOBALIGHT_CONFIG")
+	showHelp := global.Bool("help", false, "Show help")
 	showVersion := global.Bool("version", false, "Print binary version and platform")
 	askPassword := global.Bool("ask-password", false, "Read encryption password without echo")
 	comment := global.String("comment", "", "Session comment for backup")
@@ -51,8 +53,8 @@ func Run(args []string, name string, selectTransport func(endpoint string) (Tran
 	})
 	global.Usage = func() {
 		fmt.Fprintln(global.Output(), strings.Replace(commandHelp, "hobalight-agent", name, 1))
-		if name == "hobalight" {
-			fmt.Fprintln(global.Output(), "Storage commands: storage-info, delete, verify, gc, reencrypt")
+		if extraHelp != "" {
+			fmt.Fprintln(global.Output(), extraHelp)
 		}
 		fmt.Fprintln(global.Output(), "  --ask-password     Read encryption password without echo\n  --help             Show help\n  --version          Show version and platform\n  --config file      Configuration file (overrides HOBALIGHT_CONFIG)\n  --exclude pattern  Repeatable exclusion; replaces environment/config list\n  -c, --comment text Session comment for backup")
 	}
@@ -69,6 +71,10 @@ func Run(args []string, name string, selectTransport func(endpoint string) (Tran
 			commentSet = true
 		}
 	})
+	if *showHelp {
+		global.Usage()
+		return nil
+	}
 	if *showVersion {
 		fmt.Printf("%s %s %s\n", name, Version(), Platform())
 		return nil
@@ -173,16 +179,23 @@ func Run(args []string, name string, selectTransport func(endpoint string) (Tran
 		return runBrowse(c, date, transport)
 	}
 
+	backupPath := isBackupPath(args)
 	if args[0] == "backup" {
 		if err := initializeBackupEncryption(&c, backupSource); err != nil {
 			return err
 		}
-	} else if isBackupPath(args) {
+	} else if backupPath {
 		if err := initializeBackupEncryption(&c, args[0]); err != nil {
 			return err
 		}
 	}
-	s, closeClient, err := openConfiguredAgent(context.Background(), c, transport)
+	ctx := context.Background()
+	if args[0] == "backup" || backupPath {
+		var stop context.CancelFunc
+		ctx, stop = signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
+		defer stop()
+	}
+	s, closeClient, err := openConfiguredAgent(ctx, c, transport)
 	if err != nil {
 		return err
 	}
@@ -209,7 +222,7 @@ func Run(args []string, name string, selectTransport func(endpoint string) (Tran
 	case "diff":
 		return s.diffCommand(args[1:], os.Stdout)
 	default:
-		if isBackupPath(args) {
+		if backupPath {
 			_, err := s.runBackup(c.Directories, args[0], *comment, os.Stdout, os.Stderr, nil)
 			return err
 		}

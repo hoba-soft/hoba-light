@@ -31,6 +31,22 @@ try {
     Set-Content $marker 'keep user data'
     Invoke-Msi '/i' $current
     Assert-Version (Join-Path $root 'hobalight-storage.exe') $Version
+    $combined = Join-Path $root 'hobalight.exe'
+    $smokeConfig = Join-Path $testProfile 'smoke.yaml'
+    $smokeSource = Join-Path $testProfile 'source'
+    $smokeRestore = Join-Path $testProfile 'restored'
+    New-Item -ItemType Directory -Path $smokeSource | Out-Null
+    Set-Content $smokeConfig 'storage: repository'
+    $example = Join-Path $smokeSource 'example.txt'
+    Set-Content $example 'installed Hoba Light backup smoke test'
+    & $combined --config $smokeConfig backup $smokeSource
+    if ($LASTEXITCODE -ne 0) { throw 'Combined backup failed' }
+    $sessions = @(Get-ChildItem (Join-Path $testProfile 'repository/objects') -Recurse -File -Filter '*S')
+    if ($sessions.Count -ne 1) { throw 'Expected one combined backup session' }
+    & $combined --config $smokeConfig restore-to $sessions[0].Name . $smokeRestore
+    if ($LASTEXITCODE -ne 0) { throw 'Combined restore failed' }
+    $restored = Join-Path $smokeRestore 'example.txt'
+    if ((Get-FileHash $example).Hash -ne (Get-FileHash $restored).Hash) { throw 'Combined restore contents differ' }
     if (-not (Test-Path (Join-Path $root 'hobalight-plugin-fs.exe'))) { throw 'Filesystem plugin missing' }
     $machinePath = [Environment]::GetEnvironmentVariable('Path', 'Machine') -split ';'
     if (-not ($machinePath | Where-Object { $_.TrimEnd('\') -eq $root })) { throw 'PATH entry missing' }
