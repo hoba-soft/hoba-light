@@ -30,6 +30,30 @@ func TestBrowseHeaderDoesNotDecodeFileListing(t *testing.T) {
 	}
 }
 
+func TestBrowseCombinedTreeDisplaysOriginalRoots(t *testing.T) {
+	tree := newBrowseTree()
+	tree.combined = true
+	tree.add([]browseFile{
+		{treePath: "root/Users/example/file.txt"},
+		{treePath: "drive/C/Users/example/file.txt"},
+		{treePath: "drive/D/Documents/file.txt"},
+	}, true)
+	page := &browsePage{tree: tree}
+	page.refresh()
+	want := []string{"/", `C:\`, `D:\`}
+	if len(page.rows) != len(want) {
+		t.Fatalf("unexpected roots: %+v", page.rows)
+	}
+	for i, label := range want {
+		if page.rows[i].label != label {
+			t.Errorf("root %d: got %q, want %q", i, page.rows[i].label, label)
+		}
+	}
+	if got := browseAbsolutePath("drive/C/Users/example"); got != `C:\Users\example` {
+		t.Errorf("unexpected Windows breadcrumb: %q", got)
+	}
+}
+
 func TestBrowseTreeStreamsSessionsAndCombinesFileVersions(t *testing.T) {
 	root := t.TempDir()
 	s := newStore(t, filepath.Join(root, "store"))
