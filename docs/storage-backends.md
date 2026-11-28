@@ -5,21 +5,15 @@
 `hobalight-agent` runs source scanning, backup, restore, listing and history.
 `hobalight-storage` owns object files, deletion, retention, GC and integrity
 checks. Their packages do not import one another. Both use `model` for the
-object schema, `objectapi` for the wire protocol and `config` for shared settings. Each entry point only calls
-its package's CLI. There is no combined executable.
+object schema, `objectapi` for the wire protocol and `config` for shared settings. The combined `hobalight` command joins both components in one process. For a
+local path, it serves the object API over an in-memory pipe.
 
-For a local `storage` path the agent launches the sibling storage executable.
-`transport: pipe` (default) sends HTTP over anonymous stdin/stdout pipes between
-processes. `transport: tcp` sends the same requests over loopback TCP. The child
-selects a port in 49152–65535 and tries another if it is occupied. It exits when
-the agent closes the channel. Override the executable with `storage_binary` or
-`HOBALIGHT_STORAGE_BINARY`; select transport with `HOBALIGHT_TRANSPORT`.
-
-For an `http://` or `https://` storage URL the agent connects directly to that URL.
-No local child is started. URL base paths are supported. A standalone server:
+Both commands connect to an existing `http://` or `https://` storage URL.
+The separate agent requires a URL.
+URL base paths are supported. A standalone server:
 
 ```sh
-hobalight-storage --config server.conf serve --transport tcp --listen 127.0.0.1:55000
+hobalight-storage --storage /path/to/repository serve --listen 127.0.0.1:55000
 ```
 
 The listener accepts only loopback addresses. TLS and external access require a

@@ -38,7 +38,7 @@ func TestBrowseInterruptCancelsSessionFetch(t *testing.T) {
 	yamlFile(t, config, map[string]string{"storage": server.URL})
 	ctx, stop := context.WithTimeout(context.Background(), 10*time.Second)
 	defer stop()
-	cmd := exec.CommandContext(ctx, testBinary, "--config", config, "browse")
+	cmd := exec.CommandContext(ctx, standaloneAgentBinary, "--config", config, "browse")
 	cmd.Env = make([]string, 0, len(os.Environ()))
 	for _, entry := range os.Environ() {
 		if !strings.HasPrefix(strings.ToUpper(entry), "HOBALIGHT_") {

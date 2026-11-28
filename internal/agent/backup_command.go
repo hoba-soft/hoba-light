@@ -82,7 +82,7 @@ func (s *Agent) runBackup(dirs []config.Source, explicit, comment string, output
 			selectedProfile = s.crypto.WriteProfile()
 		}
 		selectedID := ""
-		if selectedProfile != nil {
+		if selectedProfile != nil && !selectedProfile.Disabled() {
 			selectedID = selectedProfile.Fingerprint
 		}
 		for _, configured := range dirs {
@@ -92,7 +92,7 @@ func (s *Agent) runBackup(dirs []config.Source, explicit, comment string, output
 				profile = s.crypto.WriteProfile()
 			}
 			id := ""
-			if profile != nil {
+			if profile != nil && !profile.Disabled() {
 				id = profile.Fingerprint
 			}
 			if root != resolved && withinBackupRoot(resolved, root) && id != selectedID {
@@ -263,6 +263,12 @@ func (s *Agent) backupWriters(dirs []config.Source) ([]*objectcrypto.Ring, error
 		p := source.Encryption
 		if p == nil {
 			p = s.crypto.WriteProfile()
+		}
+		if p.Disabled() {
+			p = nil
+		}
+		if p.Pending() {
+			return nil, fmt.Errorf("source %s: encryption must be initialized by an interactive backup", source.Path)
 		}
 		var err error
 		writers[i], err = s.crypto.WithProfile(p)

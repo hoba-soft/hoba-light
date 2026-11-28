@@ -15,7 +15,7 @@ func defaultConfigPath(binaryDirectory string) (string, error) {
 	return config.DefaultPath(binaryDirectory)
 }
 
-func openConfiguredAgent(ctx context.Context, c Config) (*Agent, func() error, error) {
+func openConfiguredAgent(ctx context.Context, c Config, transport Transport) (*Agent, func() error, error) {
 	ring, err := c.EncryptionRing()
 	if err != nil {
 		return nil, nil, err
@@ -24,7 +24,7 @@ func openConfiguredAgent(ctx context.Context, c Config) (*Agent, func() error, e
 	if err != nil {
 		return nil, nil, err
 	}
-	client, localRoot, closeClient, err := connectStorage(ctx, c)
+	client, localRoot, closeClient, err := transport.Connect(ctx, c.Storage)
 	if err != nil {
 		return nil, nil, err
 	}

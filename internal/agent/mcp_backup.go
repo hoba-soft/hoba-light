@@ -135,6 +135,9 @@ func (j *backupJobs) close() {
 }
 
 func (a *agentMCP) backup(ctx context.Context, args mcpBackupArgs) (mcpBackupStatus, error) {
+	if a.config.Encryption.Pending() {
+		return mcpBackupStatus{}, errors.New("encryption must be initialized by an interactive backup")
+	}
 	if err := ctx.Err(); err != nil {
 		return mcpBackupStatus{}, err
 	}
@@ -146,7 +149,7 @@ func (a *agentMCP) backup(ctx context.Context, args mcpBackupArgs) (mcpBackupSta
 		lifetime = context.Background()
 	}
 	return a.jobs.start(lifetime, func(ctx context.Context, report func(progressUpdate)) (_ *mcpSession, err error) {
-		agent, closeStorage, err := openConfiguredAgent(ctx, a.config)
+		agent, closeStorage, err := openConfiguredAgent(ctx, a.config, a.transport)
 		if err != nil {
 			return nil, err
 		}

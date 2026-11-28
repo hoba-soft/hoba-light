@@ -21,9 +21,9 @@ func TestStorageServeValidatesArgumentsWithoutOpeningRepository(t *testing.T) {
 		{"help", []string{"serve", "--help"}, 0, "Usage"},
 		{"unknown flag", []string{"serve", "--unknown"}, 1, "flag provided but not defined"},
 		{"positional operand", []string{"serve", "extra"}, 1, "unexpected serve arguments"},
-		{"invalid transport", []string{"serve", "--transport", "other"}, 1, "transport must be pipe or tcp"},
-		{"invalid address", []string{"serve", "--transport", "tcp", "--listen", "0.0.0.0:0"}, 1, "loopback IP address"},
-		{"invalid port", []string{"serve", "--transport", "tcp", "--listen", "127.0.0.1:70000"}, 1, "invalid port"},
+		{"removed pipe transport", []string{"serve", "--transport", "pipe"}, 1, "flag provided but not defined"},
+		{"invalid address", []string{"serve", "--listen", "0.0.0.0:0"}, 1, "loopback IP address"},
+		{"invalid port", []string{"serve", "--listen", "127.0.0.1:70000"}, 1, "invalid port"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()

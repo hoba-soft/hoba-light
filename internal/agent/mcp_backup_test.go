@@ -111,7 +111,18 @@ func TestMCPBackupKeepsAcknowledgedSessionWhenCacheReadFails(t *testing.T) {
 
 	source := filepath.Join(root, "source.txt")
 	writeFile(t, source, []byte("data"))
-	agent := agentMCP{config: Config{Storage: server.URL, Path: filepath.Join(root, "config.yaml")}}
+	agent := agentMCP{
+		config: Config{Storage: server.URL, Path: filepath.Join(root, "config.yaml")},
+		transport: Transport{Connect: func(ctx context.Context, endpoint string) (*objectapi.Client, string, func() error, error) {
+			client, err := objectapi.New(endpoint)
+			if err != nil {
+				return nil, "", nil, err
+			}
+			client.Context = ctx
+			client.HTTP = server.Client()
+			return client, "", func() error { return nil }, nil
+		}},
+	}
 	defer agent.jobs.close()
 	started, err := agent.backup(context.Background(), mcpBackupArgs{Source: source, Comment: "acked"})
 	must(t, err)

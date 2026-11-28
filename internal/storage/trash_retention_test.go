@@ -130,7 +130,7 @@ func TestGCKeepsAgedRecoveryCopiesOnlyForDamagedReachableBlobs(t *testing.T) {
 	must(t, s.verify([]string{session}, io.Discard))
 }
 
-func TestGeneratedConfigTrashRetention(t *testing.T) {
+func TestGeneratedConfigOmitsTrashRetentionSetting(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
@@ -138,7 +138,7 @@ func TestGeneratedConfigTrashRetention(t *testing.T) {
 	must(t, err)
 	data, err := os.ReadFile(name)
 	must(t, err)
-	if !strings.Contains(string(data), "trash_retention_days: 30") {
+	if strings.Contains(string(data), "trash_retention_days:") {
 		t.Fatal(string(data))
 	}
 	c, err := config.LoadAt(name, t.TempDir())

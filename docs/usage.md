@@ -1,21 +1,21 @@
 # Usage
 
-Use `hobalight-agent` for backups and restores, and `hobalight-storage` for maintenance. Run `hobalight-agent --help` for all commands and options.
+Use `hobalight` for backups and restores, and `hobalight-storage` for maintenance. Run `hobalight --help` for all commands and options.
 
 ## Start
 
 ```sh
-hobalight-agent /path/to/documents
-hobalight-agent list
+hobalight /path/to/documents
+hobalight list
 ```
 
 The first command backs up a directory. The second lists saved backups.
 
-Use `hobalight-agent backup <file>` or `hobalight-agent <file>` to back up a single file.
+Use `hobalight backup <file>` or `hobalight <file>` to back up a single file.
 Restoring its session places the file in the destination under its original name.
 
-Add a session comment with `hobalight-agent backup --comment "Before upgrade" <path>`.
-The short form is `hobalight-agent -c "Before upgrade" <path>`.
+Add a session comment with `hobalight backup --comment "Before upgrade" <path>`.
+The short form is `hobalight -c "Before upgrade" <path>`.
 Comments appear in `list`; `find <text>` also matches comments.
 
 One backup invocation creates one session. A run with multiple configured
@@ -25,11 +25,11 @@ Single-source sessions keep paths relative to the original directory.
 Combined sessions use `root/` for Unix paths, `drive/C/` for Windows drives
 and `unc/` for Windows network paths. Existing sessions keep their layout.
 
-Run `hobalight-agent browse` for sessions from newest to oldest. Press Enter
+Run `hobalight browse` for sessions from newest to oldest. Press Enter
 to open a session and Tab to switch to the combined file tree. The tree fills
 in as sessions load. Open a file to see its versions and press `r` to restore
 the selected version.
-Use `hobalight-agent ./list` for a directory named `list`; command names take priority.
+Use `hobalight ./list` for a directory named `list`; command names take priority.
 
 Backups are not encrypted. Empty directories and file permissions are not saved.
 Sessions store `completed`, `completed_with_errors`, or `failed`.
@@ -56,19 +56,19 @@ workers: 4
 exclude:
   - '*.log'
   - 'cache/'
-trash_retention_days: 30
 ```
 
 `storage` also accepts an `http://` or `https://` URL implementing the object API.
-Local paths use the same HTTP API over process pipes (default) or loopback TCP. Maintenance
+The combined `hobalight` command serves local storage over in-memory pipes.
+The separate agent requires an HTTP(S) URL. Maintenance
 commands (`delete`, `verify`, `gc`) need a local path on the storage host.
 
 Relative storage and configured source paths use the config's directory.
 Command paths use the working directory. Use `/` in Windows YAML paths.
 
-Use `hobalight-agent --config /path/to/hobalight.conf <command>` for another config.
+Use `hobalight --config /path/to/hobalight.conf <command>` for another config.
 A `hobalight.conf` beside the executable also takes priority over the home config.
-`hobalight-agent info` shows the config path, storage endpoint and transport.
+`hobalight info` shows the config path, storage endpoint and transport.
 Use `hobalight-storage info` on the storage host for repository settings,
 locks and disk usage.
 
@@ -79,8 +79,8 @@ Settings can also be set with `HOBALIGHT_CONFIG`, `HOBALIGHT_STORAGE`,
 ## Backup
 
 ```sh
-hobalight-agent backup                # all configured files and directories
-hobalight-agent --exclude '*.log' /path/to/documents
+hobalight backup                # all configured files and directories
+hobalight --exclude '*.log' /path/to/documents
 ```
 
 Backup reuses files with unchanged metadata. It never replaces existing objects; use `verify` to check integrity and `verify --repair` for explicit repair.
@@ -137,36 +137,36 @@ Use the updated agent and storage together; older binaries cannot read `chunks`.
 ## Find and restore
 
 ```sh
-hobalight-agent list
-hobalight-agent find report
-hobalight-agent history /path/to/documents/report.pdf
-hobalight-agent restore <session>
-hobalight-agent restore <session> Documents/report.pdf
-hobalight-agent restore-to <session> . /path/to/recovery
+hobalight list
+hobalight find report
+hobalight history /path/to/documents/report.pdf
+hobalight restore <session>
+hobalight restore <session> Documents/report.pdf
+hobalight restore-to <session> . /path/to/recovery
 ```
 
 Use a session hash from `list`; at least eight unique characters are enough.
-Use `hobalight-agent list <session>` for paths. Single-source sessions
+Use `hobalight list <session>` for paths. Single-source sessions
 use paths relative to their source and combined sessions use the roots shown
 above.
 The default restore folder is `./hobalight_restore/<short-hash>/`.
 Different existing files are not overwritten.
 
-Use `hobalight-agent view <file-hash>` to print saved content and
-`hobalight-agent diff <old-session> <new-session>` to compare backups.
+Use `hobalight view <file-hash>` to print saved content and
+`hobalight diff <old-session> <new-session>` to compare backups.
 
 ## Check and clean up
 
 ```sh
-hobalight-storage verify
-hobalight-storage verify --repair
-hobalight-agent refresh
-hobalight-storage delete <session>
-hobalight-storage gc --dry-run
-hobalight-storage gc
+hobalight verify
+hobalight verify --repair
+hobalight refresh
+hobalight delete <session>
+hobalight gc --dry-run
+hobalight gc
 ```
 
-`verify` checks saved data. `--repair` looks for valid copies in storage trash. It never reads original source files. `hobalight-agent refresh` rebuilds the agent’s local session cache.
+`verify` checks saved data. `--repair` looks for valid copies in storage trash. It never reads original source files. `hobalight refresh` rebuilds the agent’s local session cache.
 
 Deletion asks for confirmation and moves data to trash. `gc` collects unused
 data and permanently removes trash older than `trash_retention_days` (default 30).
@@ -177,17 +177,21 @@ Errors show its path. Remove it only after checking that the related process
 has stopped.
 
 Filter sessions by their creation day in local time with `--date YYYY-MM-DD` on
-`list`, `find`, `history` or `browse`. For example, `hobalight-agent list --date 2026-11-07`.
+`list`, `find`, `history` or `browse`. For example, `hobalight list --date 2026-11-07`.
 File modification dates do not affect this filter. Stored timestamps and logs
 stay in UTC; display and date filtering use the computer's local time zone.
 
 Optional session retention is applied only by `gc` (also shown by `gc --dry-run`):
 
-```yaml
-retention:
-  days: 30
-  sessions: 10
+```sh
+hobalight-storage --storage /path/to/backups --retention-days 30 --retention-sessions 10 gc --dry-run
 ```
+
+The standalone storage command accepts flags and environment variables.
+Use `HOBALIGHT_STORAGE` for the repository path, `HOBALIGHT_TRASH_RETENTION_DAYS`
+for trash retention (1–365000), or `HOBALIGHT_RETENTION='{days: 30, sessions: 10}'`
+for session retention (days 0–365000, sessions nonnegative). Flags take precedence.
+Combined maintenance commands still honor retention settings in older agent configs.
 
 For each source, keep sessions within the last 30 days **or** its 10 newest
 sessions in each status: completed, completed with errors, and failed.
@@ -198,13 +202,13 @@ and unused objects go to trash, subject to `trash_retention_days`. If a
 reachable active blob fails its checksum, GC keeps its expired trash copies
 available for `verify --repair`.
 
-## Process transport
+## Connecting to storage
 
-Keep both executables together. Local storage defaults to `transport: pipe`;
-set `transport: tcp` for loopback TCP, using an available port in 49152–65535.
-The equivalent environment variable is `HOBALIGHT_TRANSPORT`. For an existing
-server set `storage: http://127.0.0.1:55000` (HTTPS URLs are also supported).
-See [storage design](storage-backends.md) for starting a standalone server.
+Use a local path or an HTTP(S) URL with `hobalight`. The separate
+`hobalight-agent` requires an HTTP(S) URL.
+When running separate processes, start the server independently and set
+`storage: http://127.0.0.1:55000` in the agent configuration.
+See [storage design](storage-backends.md) for the server command.
 Agent logs are saved in `agent-logs/` beside the selected config.
 
 Commands print results and exit. `view --mode auto|text|hex` prints file content
@@ -216,7 +220,7 @@ Configure the MCP client to launch the agent over stdio. Use the absolute
 binary and configuration paths:
 
 ```sh
-/path/to/hobalight-agent --config /path/to/hobalight.conf mcp
+/path/to/hobalight --config /path/to/hobalight.conf mcp
 ```
 
 The server uses the configured storage and transport. Tool output is

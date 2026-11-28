@@ -32,8 +32,14 @@ A new random 160-bit stream nonce is generated for every encryption.
 
 ## Keys and operation
 
-`hobalight-agent encryption-init` prints an `encryption:` configuration block;
-it never edits an existing configuration or silently initializes a key on backup.
+Set `encryption.enabled: true` to enable encryption. On the first interactive
+backup without a fingerprint, enter and confirm the password, then approve
+saving the fingerprint. Canceling stops the backup before writing objects.
+The saved `v1:`
+value encodes the public salt, KDF parameters and key digest as hex, in the
+same order as header bytes 4–60. The password is supplied separately.
+Existing configurations with separate profile fields still load.
+
 CLI backup, restore and storage maintenance request hidden input when the pool
 has no matching password. Enter an empty password to skip a key; reads continue
 with independent accessible files, while backup preflight fails before writing.
@@ -56,19 +62,16 @@ secrets and `--ask-password`; the opaque storage server does not need keys.
 
 The global `encryption:` profile is optional. Each object entry in `directories`
 may have its own `encryption:` profile with the same fields. Missing/null means
-inheritance; there is no disable switch. Obtain profiles with `encryption-init`
-and place the generated block globally or under a directory entry.
+inheritance. Use `encryption.enabled: false` to override the global profile
+for new objects from a source. Existing objects can be reused in their current
+representation. This switch does not convert previously stored objects.
 
 ```yaml
 directories:
   - path: ./public
   - path: ./private
     encryption:
-      salt: <generated salt>
-      memory_kib: 65536
-      iterations: 3
-      parallelism: 4
-      fingerprint: <generated fingerprint>
+      fingerprint: <profile fingerprint>
 ```
 
 F and B use the source profile, otherwise the global profile, otherwise plaintext.

@@ -35,6 +35,7 @@ type cliTest struct {
 }
 
 var testBinary string
+var standaloneAgentBinary string
 var storageBinary string
 
 func TestMain(m *testing.M) {
@@ -43,7 +44,7 @@ func TestMain(m *testing.M) {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
-	testBinary = filepath.Join(dir, "hobalight-agent")
+	testBinary = filepath.Join(dir, "hobalight")
 	if runtime.GOOS == "windows" {
 		testBinary += ".exe"
 	}
@@ -58,13 +59,21 @@ func TestMain(m *testing.M) {
 			os.Exit(1)
 		}
 	}
-	buildArgs = append(buildArgs, "-o", testBinary, "../../cmd/hobalight-agent")
+	buildArgs = append(buildArgs, "-o", testBinary, "../../cmd/hobalight")
 	cmd := exec.CommandContext(ctx, "go", buildArgs...)
 	output, err := cmd.CombinedOutput()
 	cancel()
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "build test binary: %v\n%s", err, output)
 		os.RemoveAll(dir)
+		os.Exit(1)
+	}
+	standaloneAgentBinary = filepath.Join(filepath.Dir(testBinary), "hobalight-agent"+filepath.Ext(testBinary))
+	agentArgs := append([]string(nil), buildArgs...)
+	agentArgs[len(agentArgs)-2] = standaloneAgentBinary
+	agentArgs[len(agentArgs)-1] = "../../cmd/hobalight-agent"
+	if output, err := exec.Command("go", agentArgs...).CombinedOutput(); err != nil {
+		fmt.Fprintf(os.Stderr, "build standalone agent: %v\n%s", err, output)
 		os.Exit(1)
 	}
 	storageBinary = filepath.Join(dir, "hobalight-storage")
@@ -152,27 +161,8 @@ func (c *cliTest) commandInput(env map[string]string, input string, args ...stri
 	if binary == "" {
 		binary = testBinary
 	}
-	for i := 0; i < len(args); i++ {
-		arg := args[i]
-		if arg == "--config" || arg == "--exclude" || arg == "--comment" || arg == "-c" {
-			i++
-			continue
-		}
-		if strings.HasPrefix(arg, "-") {
-			continue
-		}
-		if arg == "delete" || arg == "verify" || arg == "gc" || arg == "info" {
-			binary = storageBinary
-		}
-		break
-	}
-	storageForCommand := storageBinary
-	if c.binary != "" {
-		storageForCommand = filepath.Join(filepath.Dir(c.binary), filepath.Base(storageBinary))
-		if _, e := os.Stat(storageForCommand); os.IsNotExist(e) {
-			writeFile(c.t, storageForCommand, readFile(c.t, storageBinary))
-			must(c.t, os.Chmod(storageForCommand, 0700))
-		}
+	if len(args) > 0 && args[0] == "info" && c.binary == "" {
+		binary = storageBinary
 	}
 	cmd := exec.CommandContext(ctx, binary, args...)
 	cmd.Dir = c.root
@@ -182,7 +172,7 @@ func (c *cliTest) commandInput(env map[string]string, input string, args ...stri
 			cmd.Env = append(cmd.Env, entry)
 		}
 	}
-	cmd.Env = append(cmd.Env, "TZ=UTC", "HOBALIGHT_STORAGE="+c.storage, "HOBALIGHT_STORAGE_BINARY="+storageForCommand, "HOME="+filepath.Join(c.root, "home"), "USERPROFILE="+filepath.Join(c.root, "home"))
+	cmd.Env = append(cmd.Env, "TZ=UTC", "HOBALIGHT_STORAGE="+c.storage, "HOME="+filepath.Join(c.root, "home"), "USERPROFILE="+filepath.Join(c.root, "home"))
 	for k, v := range env {
 		cmd.Env = append(cmd.Env, k+"="+v)
 	}

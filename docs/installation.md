@@ -6,10 +6,12 @@ Checksums are in `SHA256SUMS`. Packages are unsigned; macOS packages are not not
 
 ## Upgrade from a single executable
 
-Update scripts and scheduled jobs to use `hobalight-agent` for backups,
-browse and restores, and `hobalight-storage` for verification, deletion
-and garbage collection. This replaces the older single `hobalight` command
-and aliases such as `hl`.
+Packages include `hobalight`, a single executable for backup, restore and
+storage maintenance. It runs local storage in the same process and
+communicates over an in-memory pipe. Use `hobalight storage-info` for storage settings.
+The `backup --force` option has been removed.
+
+The separate `hobalight-agent` and `hobalight-storage` commands are also available.
 
 Current versions read older sessions. Before downgrading, check the target
 version's support for combined sessions and chunked file metadata. Releases
@@ -23,7 +25,7 @@ Commands are installed in `/usr/local/bin`.
 To uninstall:
 
 ```sh
-sudo rm /usr/local/bin/hobalight-agent /usr/local/bin/hobalight-storage
+sudo rm /usr/local/bin/hobalight /usr/local/bin/hobalight-agent /usr/local/bin/hobalight-storage
 sudo rm -rf /usr/local/share/doc/hobalight
 sudo pkgutil --forget com.hoba-soft.hobalight
 ```
@@ -51,13 +53,14 @@ Remove with `sudo dnf remove hoba-light`.
 
 ## Windows
 
-Open the `.msi` file, then open a new terminal to use `hobalight-agent`.
+Open the `.msi` file, then open a new terminal to use `hobalight`.
 Commands are installed in `%ProgramFiles%\hobalight` and added to PATH.
 Install a newer MSI to update. Uninstall through Windows Settings.
 
 ## Archives
 
-Extract the `.tar.gz` or `.zip` and keep both `hobalight-agent` and `hobalight-storage` in the same directory.
+Extract the `.tar.gz` or `.zip`. The `hobalight` executable can run on its own.
+For a separately running server, configure `hobalight` or `hobalight-agent` with its HTTP(S) URL.
 Update by replacing the executables.
 
 Configuration and backups stay in your home directory by default.

@@ -1,6 +1,7 @@
 package storage
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -95,3 +96,30 @@ func (r *repositoryAPI) pause() func() {
 	return func() { r.mu.Lock(); r.paused = false; r.mu.Unlock() }
 }
 func (r *repositoryAPI) close() { r.pause() }
+
+// OpenEmbedded opens local storage for an agent running in the same process.
+func OpenEmbedded(ctx context.Context, root string) (*objectapi.Client, func() error, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, nil, err
+	}
+	store, err := openStore(root)
+	if err != nil {
+		return nil, nil, err
+	}
+	repo := &repositoryAPI{store: store}
+	client, err := objectapi.New("http://storage.pipe")
+	if err != nil {
+		return nil, nil, err
+	}
+	wire, stop := objectapi.LocalHTTP(repo)
+	client.Context, client.HTTP = ctx, wire
+	closeStorage := sync.OnceFunc(func() {
+		stop()
+		repo.close()
+	})
+	if _, err := client.Sessions(); err != nil {
+		closeStorage()
+		return nil, nil, err
+	}
+	return client, func() error { closeStorage(); return nil }, nil
+}

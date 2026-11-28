@@ -27,6 +27,7 @@ tasks:
     desc: Build agent and storage executables into bin/
     cmds:
       - go build -trimpath -ldflags "{{.LDFLAGS}}" -o bin/hobalight-agent{{.GOEXE}} ./cmd/hobalight-agent
+      - go build -trimpath -ldflags "{{.LDFLAGS}}" -o bin/hobalight{{.GOEXE}} ./cmd/hobalight
       - go build -trimpath -ldflags "{{.LDFLAGS}}" -o bin/hobalight-storage{{.GOEXE}} ./cmd/hobalight-storage
 
   package:

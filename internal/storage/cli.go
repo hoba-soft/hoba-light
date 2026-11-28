@@ -7,22 +7,37 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
+	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 
 	cfg "github.com/hoba-soft/hoba-light/internal/config"
 	"github.com/hoba-soft/hoba-light/internal/objectapi"
+	"gopkg.in/yaml.v3"
 )
 
+// Options are storage settings supplied by the caller, without a config file.
+type Options struct {
+	Path               string
+	TrashRetentionDays int
+	Retention          Retention
+}
+
 func Run(args []string) error {
+	return RunWithDefaults(args, Options{TrashRetentionDays: defaultTrashRetentionDays})
+}
+
+func RunWithDefaults(args []string, defaults Options) error {
 	flags := flag.NewFlagSet("hobalight-storage", flag.ContinueOnError)
-	config := flags.String("config", os.Getenv("HOBALIGHT_CONFIG"), "Configuration file")
-	var excludes []string
-	flags.Func("exclude", "Display exclusion configuration", func(value string) error { excludes = append(excludes, value); return nil })
+	path := flags.String("storage", defaults.Path, "Local repository path (HOBALIGHT_STORAGE)")
+	trashDays := flags.Int("trash-retention-days", defaults.TrashRetentionDays, "Days to keep objects in trash (HOBALIGHT_TRASH_RETENTION_DAYS)")
+	days := flags.Int("retention-days", defaults.Retention.Days, "Keep sessions within this many days (0 disables)")
+	sessions := flags.Int("retention-sessions", defaults.Retention.Sessions, "Keep this many newest sessions per status (0 disables)")
 	askPassword := flags.Bool("ask-password", false, "Read encryption password without echo")
 	version := flags.Bool("version", false, "Show version")
 	flags.Usage = func() {
-		fmt.Fprintln(flags.Output(), "Usage: hobalight-storage [--config file] <serve|info|delete|verify|gc>\nserve --transport pipe|tcp [--listen 127.0.0.1:port]")
+		fmt.Fprintln(flags.Output(), "Usage: hobalight-storage [--storage path] [--trash-retention-days n] [--retention-days n] [--retention-sessions n] <serve|info|delete|verify|gc>\nserve [--listen 127.0.0.1:port]")
 	}
 	if err := flags.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -50,57 +65,76 @@ func Run(args []string) error {
 			return err
 		}
 	}
-	explicitConfig := false
-	flags.Visit(func(f *flag.Flag) {
-		if f.Name == "config" {
-			explicitConfig = true
-		}
-	})
-	if explicitConfig && *config == "" {
-		return errors.New("config path must not be empty")
+	explicit := map[string]bool{}
+	flags.Visit(func(f *flag.Flag) { explicit[f.Name] = true })
+	if value, ok := os.LookupEnv("HOBALIGHT_STORAGE"); ok && !explicit["storage"] {
+		*path = value
 	}
-	c, err := loadConfig(*config)
+	if *path == "" || strings.Contains(*path, "://") {
+		return errors.New("storage requires a local repository path via --storage or HOBALIGHT_STORAGE")
+	}
+	root, err := filepath.Abs(*path)
 	if err != nil {
 		return err
 	}
-	if len(excludes) > 0 {
-		c.Exclude = excludes
-		c.Sources["exclude"] = "--exclude"
+	if value, ok := os.LookupEnv("HOBALIGHT_TRASH_RETENTION_DAYS"); ok && !explicit["trash-retention-days"] {
+		*trashDays, err = strconv.Atoi(value)
+		if err != nil {
+			return errors.New("HOBALIGHT_TRASH_RETENTION_DAYS must be an integer")
+		}
 	}
-	if strings.Contains(c.Storage, "://") {
-		return errors.New("storage requires a local repository path")
+	if *trashDays < 1 || *trashDays > 365000 {
+		return errors.New("trash_retention_days must be between 1 and 365000")
 	}
+	retention := defaults.Retention
+	if value, ok := os.LookupEnv("HOBALIGHT_RETENTION"); ok && (!explicit["retention-days"] || !explicit["retention-sessions"]) {
+		retention = Retention{}
+		if err := yaml.Unmarshal([]byte(value), &retention); err != nil {
+			return fmt.Errorf("HOBALIGHT_RETENTION: %w", err)
+		}
+	}
+	if explicit["retention-days"] {
+		retention.Days = *days
+	}
+	if explicit["retention-sessions"] {
+		retention.Sessions = *sessions
+	}
+	if err := retention.Validate(); err != nil {
+		return err
+	}
+	options := Options{Path: root, TrashRetentionDays: *trashDays, Retention: retention}
 	if args[0] == "info" {
 		if len(args) != 1 {
 			return errors.New("usage: info")
 		}
-		return printInfo(c, os.Stdout)
+		return printInfo(options, os.Stdout)
 	}
 	var s *Storage
 	if args[0] == "serve" {
-		s, err = openStore(c.Storage)
+		s, err = openStore(root)
 	} else {
-		s, err = readStore(c.Storage)
+		s, err = readStore(root)
 	}
 	if err != nil {
 		return err
 	}
 	if args[0] != "serve" {
+		var passwords []string
 		if *askPassword {
 			password, e := cfg.ReadPassword()
 			if e != nil {
 				return e
 			}
-			c.Passwords = append(c.Passwords, password)
+			passwords = append(passwords, password)
 		}
-		s.crypto, err = c.EncryptionRing()
+		s.crypto, err = cfg.EncryptionRing(passwords, nil)
 		if err != nil {
 			return err
 		}
 	}
 	s.crypto.SetPrompt(cfg.ReadObjectPassword)
-	s.retention = c.Retention
-	s.trashRetentionDays = c.TrashRetentionDays
+	s.retention = retention
+	s.trashRetentionDays = *trashDays
 	s.progress = progressPrinter(os.Stderr)
 	switch args[0] {
 	case "serve":
@@ -108,7 +142,7 @@ func Run(args []string) error {
 		defer repo.close()
 		ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		defer cancel()
-		err = objectapi.Serve(ctx, repo, serve.transport, serve.listen, os.Stdin, os.Stdout, serve.parent)
+		err = objectapi.ServeHTTP(ctx, repo, serve.listen, os.Stdout)
 		return err
 	case "delete":
 		return s.deleteCommand(args[1:], os.Stdin, os.Stdout)
@@ -133,22 +167,22 @@ func Run(args []string) error {
 }
 
 type serveOptions struct {
-	transport string
-	listen    string
-	parent    bool
+	listen string
 }
 
 func parseServeOptions(args []string) (serveOptions, error) {
 	var options serveOptions
 	flags := flag.NewFlagSet("serve", flag.ContinueOnError)
-	flags.StringVar(&options.transport, "transport", "pipe", "pipe or tcp")
-	flags.BoolVar(&options.parent, "parent", false, "Stop when parent closes stdin")
-	flags.StringVar(&options.listen, "listen", "127.0.0.1:0", "Loopback address")
+	listen := os.Getenv("HOBALIGHT_LISTEN")
+	if listen == "" {
+		listen = "127.0.0.1:0"
+	}
+	flags.StringVar(&options.listen, "listen", listen, "Loopback address (HOBALIGHT_LISTEN)")
 	if err := flags.Parse(args); err != nil {
 		return serveOptions{}, err
 	}
 	if flags.NArg() != 0 {
 		return serveOptions{}, errors.New("unexpected serve arguments")
 	}
-	return options, objectapi.ValidateServeOptions(options.transport, options.listen)
+	return options, objectapi.ValidateListenAddress(options.listen)
 }

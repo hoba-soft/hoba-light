@@ -201,3 +201,23 @@ func TestHTTPMaintenanceBeforeFirstRequest(t *testing.T) {
 	_, err = c.Sessions()
 	must(t, err)
 }
+
+func TestEmbeddedStorageReleasesRepository(t *testing.T) {
+	root := t.TempDir()
+	client, stop, err := OpenEmbedded(context.Background(), root)
+	must(t, err)
+	firstStop := stop
+	t.Cleanup(func() { must(t, firstStop()) })
+	id := hash([]byte("embedded")) + "B"
+	must(t, client.Create(id, strings.NewReader("opaque bytes")))
+	must(t, stop())
+
+	client, stop, err = OpenEmbedded(context.Background(), root)
+	must(t, err)
+	defer func() { must(t, stop()) }()
+	got, err := client.Read(id)
+	must(t, err)
+	if string(got) != "opaque bytes" {
+		t.Fatalf("restored %q", got)
+	}
+}

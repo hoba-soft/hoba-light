@@ -12,103 +12,99 @@ import (
 )
 
 func TestIntegrationEncryptionAndLegacyCompatibility(t *testing.T) {
-	for _, transport := range []string{"pipe", "tcp"} {
-		t.Run(transport, func(t *testing.T) {
-			c := newCLI(t)
-			writeFile(t, filepath.Join(c.source, "old.txt"), []byte("old plaintext"))
-			c.ok("backup", c.source)
-			old := c.ids('S')[0]
-			originalF := c.ids('F')[0]
-			originalB := c.ids('B')[0]
-			oldF := readFile(t, c.object(originalF))
-			oldB := readFile(t, c.object(originalB))
-			env := map[string]string{"HOBALIGHT_PASSWORD": "correct horse battery", "HOBALIGHT_TRANSPORT": transport}
-			output, err := c.command(env, "encryption-init")
-			must(t, err)
-			var block struct {
-				Encryption *objectcrypto.Profile `yaml:"encryption"`
-			}
-			must(t, yaml.Unmarshal([]byte(output), &block))
-			if block.Encryption == nil {
-				t.Fatal(output)
-			}
-			configName := filepath.Join(c.root, "encrypted.conf")
-			yamlFile(t, configName, Config{Storage: c.storage, Encryption: block.Encryption, Workers: 2})
-			env["HOBALIGHT_CONFIG"] = configName
-			run := func(args ...string) string {
-				t.Helper()
-				out, e := c.command(env, args...)
-				if e != nil {
-					t.Fatalf("%v: %v\n%s", args, e, out)
-				}
-				return out
-			}
-			writeFile(t, filepath.Join(c.source, "new.txt"), bytes.Repeat([]byte("encrypted content\n"), 10000))
-			env["HOBALIGHT_PASSWORD_1"] = "different-read-password"
-			run("backup", c.source)
-			delete(env, "HOBALIGHT_PASSWORD_1")
-			if !bytes.Equal(oldF, readFile(t, c.object(originalF))) || !bytes.Equal(oldB, readFile(t, c.object(originalB))) {
-				t.Fatal("legacy objects rewritten")
-			}
-			var encryptedSession string
-			for _, id := range c.ids('S') {
-				if id != old {
-					encryptedSession = id
-				}
-			}
-			if string(readFile(t, c.object(encryptedSession))[:4]) != "HES1" {
-				t.Fatal("missing envelope")
-			}
-			for _, kind := range []byte{'F', 'B'} {
-				for _, id := range c.ids(kind) {
-					if id != originalF && id != originalB {
-						if string(readFile(t, c.object(id))[:4]) != "HE"+string(kind)+"1" {
-							t.Fatal("new object not encrypted", id)
-						}
-					}
+	c := newCLI(t)
+	writeFile(t, filepath.Join(c.source, "old.txt"), []byte("old plaintext"))
+	c.ok("backup", c.source)
+	old := c.ids('S')[0]
+	originalF := c.ids('F')[0]
+	originalB := c.ids('B')[0]
+	oldF := readFile(t, c.object(originalF))
+	oldB := readFile(t, c.object(originalB))
+	env := map[string]string{"HOBALIGHT_PASSWORD": "correct horse battery"}
+	profile, err := objectcrypto.NewProfile(env["HOBALIGHT_PASSWORD"])
+	must(t, err)
+	configName := filepath.Join(c.root, "encrypted.conf")
+	yamlFile(t, configName, Config{Storage: c.storage, Encryption: &profile, Workers: 2})
+	var saved struct {
+		Encryption map[string]string `yaml:"encryption"`
+	}
+	decodeFile(t, configName, &saved)
+	if len(saved.Encryption) != 1 || !strings.HasPrefix(saved.Encryption["fingerprint"], "v1:") {
+		t.Fatal("expected a single versioned fingerprint in the configuration")
+	}
+	env["HOBALIGHT_CONFIG"] = configName
+	run := func(args ...string) string {
+		t.Helper()
+		out, e := c.command(env, args...)
+		if e != nil {
+			t.Fatalf("%v: %v\n%s", args, e, out)
+		}
+		return out
+	}
+	writeFile(t, filepath.Join(c.source, "new.txt"), bytes.Repeat([]byte("encrypted content\n"), 10000))
+	env["HOBALIGHT_PASSWORD_1"] = "different-read-password"
+	run("backup", c.source)
+	delete(env, "HOBALIGHT_PASSWORD_1")
+	if !bytes.Equal(oldF, readFile(t, c.object(originalF))) || !bytes.Equal(oldB, readFile(t, c.object(originalB))) {
+		t.Fatal("legacy objects rewritten")
+	}
+	var encryptedSession string
+	for _, id := range c.ids('S') {
+		if id != old {
+			encryptedSession = id
+		}
+	}
+	if string(readFile(t, c.object(encryptedSession))[:4]) != "HES1" {
+		t.Fatal("missing envelope")
+	}
+	for _, kind := range []byte{'F', 'B'} {
+		for _, id := range c.ids(kind) {
+			if id != originalF && id != originalB {
+				if string(readFile(t, c.object(id))[:4]) != "HE"+string(kind)+"1" {
+					t.Fatal("new object not encrypted", id)
 				}
 			}
-			run("verify", encryptedSession)
-			// Wrong active password fails before creating any new object/session.
-			before := strings.Join(append(append(c.ids('S'), c.ids('F')...), c.ids('B')...), ",")
-			if out, e := c.command(map[string]string{"HOBALIGHT_CONFIG": configName}, "backup", c.source); e == nil || !strings.Contains(out, "requires a terminal") {
-				t.Fatal(e, out)
-			}
-			bad := map[string]string{"HOBALIGHT_CONFIG": configName, "HOBALIGHT_PASSWORD": "wrong"}
-			if out, e := c.command(bad, "backup", c.source); e == nil || !strings.Contains(out, "active encryption key") {
-				t.Fatal(e, out)
-			}
-			after := strings.Join(append(append(c.ids('S'), c.ids('F')...), c.ids('B')...), ",")
-			if before != after {
-				t.Fatal("wrong password wrote objects")
-			}
-			// An empty config plus password is sufficient for restore and maintenance.
-			must(t, os.Remove(configName))
-			delete(env, "HOBALIGHT_CONFIG")
-			env["HOBALIGHT_PASSWORD_1"] = env["HOBALIGHT_PASSWORD"]
-			env["HOBALIGHT_PASSWORD"] = "wrong-shadowed-primary"
-			env["HOBALIGHT_PASSWORD_3"] = "another-password"
-			dest := filepath.Join(c.root, "recovered")
-			run("restore-to", encryptedSession, ".", dest)
-			for _, name := range []string{"old.txt", "new.txt"} {
-				if !bytes.Equal(readFile(t, filepath.Join(c.source, name)), readFile(t, filepath.Join(dest, name))) {
-					t.Fatal("restore differs")
-				}
-			}
-			run("verify", encryptedSession)
-			run("view", encryptedSession, "new.txt")
-			run("diff", old, encryptedSession)
-			// No secret: old snapshot remains usable, encrypted one is incomplete, not OK.
-			out, e := c.command(nil, "verify", encryptedSession)
-			if e == nil || !strings.Contains(out, "UNVERIFIED") {
-				t.Fatal(e, out)
-			}
-			c.ok("verify", old)
-			c.ok("restore-to", old, ".", filepath.Join(c.root, "legacy"))
-			if out, e = c.command(nil, "gc"); e == nil || !strings.Contains(out, "aborted before moving") {
-				t.Fatal(e, out)
-			}
-		})
+		}
+	}
+	run("verify", encryptedSession)
+	// Wrong active password fails before creating any new object/session.
+	before := strings.Join(append(append(c.ids('S'), c.ids('F')...), c.ids('B')...), ",")
+	if out, e := c.command(map[string]string{"HOBALIGHT_CONFIG": configName}, "backup", c.source); e == nil || !strings.Contains(out, "requires a terminal") {
+		t.Fatal(e, out)
+	}
+	bad := map[string]string{"HOBALIGHT_CONFIG": configName, "HOBALIGHT_PASSWORD": "wrong"}
+	if out, e := c.command(bad, "backup", c.source); e == nil || !strings.Contains(out, "active encryption key") {
+		t.Fatal(e, out)
+	}
+	after := strings.Join(append(append(c.ids('S'), c.ids('F')...), c.ids('B')...), ",")
+	if before != after {
+		t.Fatal("wrong password wrote objects")
+	}
+	// An empty config plus password is sufficient for restore and maintenance.
+	must(t, os.Remove(configName))
+	delete(env, "HOBALIGHT_CONFIG")
+	env["HOBALIGHT_PASSWORD_1"] = env["HOBALIGHT_PASSWORD"]
+	env["HOBALIGHT_PASSWORD"] = "wrong-shadowed-primary"
+	env["HOBALIGHT_PASSWORD_3"] = "another-password"
+	dest := filepath.Join(c.root, "recovered")
+	run("restore-to", encryptedSession, ".", dest)
+	for _, name := range []string{"old.txt", "new.txt"} {
+		if !bytes.Equal(readFile(t, filepath.Join(c.source, name)), readFile(t, filepath.Join(dest, name))) {
+			t.Fatal("restore differs")
+		}
+	}
+	run("verify", encryptedSession)
+	run("view", encryptedSession, "new.txt")
+	run("diff", old, encryptedSession)
+	// No secret: old snapshot remains usable, encrypted one is incomplete, not OK.
+	out, e := c.command(nil, "verify", encryptedSession)
+	if e == nil || !strings.Contains(out, "UNVERIFIED") {
+		t.Fatal(e, out)
+	}
+	c.ok("verify", old)
+	c.ok("restore-to", old, ".", filepath.Join(c.root, "legacy"))
+	if out, e = c.command(nil, "gc"); e == nil || !strings.Contains(out, "aborted before moving") {
+		t.Fatal(e, out)
 	}
 }
 

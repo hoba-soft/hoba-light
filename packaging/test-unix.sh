@@ -40,7 +40,7 @@ else
   cmp "$test_home/config.before" "$test_home/.hobalight/hobalight.conf"
   test -f "$test_home/.hobalight/preserve"
   # macOS receipts do not offer file removal; remove only package-owned paths.
-  sudo rm /usr/local/bin/hobalight-storage /usr/local/bin/hobalight-agent
+  sudo rm /usr/local/bin/hobalight /usr/local/bin/hobalight-storage /usr/local/bin/hobalight-agent
   sudo rm -rf /usr/local/share/doc/hobalight
   sudo pkgutil --forget com.hoba-soft.hobalight
   cmp "$test_home/config.before" "$test_home/.hobalight/hobalight.conf"

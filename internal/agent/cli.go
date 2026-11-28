@@ -7,15 +7,14 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 
 	cfg "github.com/hoba-soft/hoba-light/internal/config"
-	"github.com/hoba-soft/hoba-light/internal/objectcrypto"
-	"gopkg.in/yaml.v3"
 )
 
-// Run executes the command-line interface.
-func Run(args []string) (result error) {
+// Run executes the command-line interface using the supplied storage transport.
+func Run(args []string, name string, selectTransport func(endpoint string) (Transport, error)) (result error) {
 	// Go's flag parser accepts single-dash long names and implicit -h; reject
 	// those spellings while leaving option values and command operands intact.
 	for i := 0; i < len(args); i++ {
@@ -31,7 +30,7 @@ func Run(args []string) (result error) {
 		}
 	}
 
-	global := flag.NewFlagSet("hobalight-agent", flag.ContinueOnError)
+	global := flag.NewFlagSet(name, flag.ContinueOnError)
 	configName := os.Getenv("HOBALIGHT_CONFIG")
 	showVersion := global.Bool("version", false, "Print binary version and platform")
 	askPassword := global.Bool("ask-password", false, "Read encryption password without echo")
@@ -50,8 +49,10 @@ func Run(args []string) (result error) {
 		return nil
 	})
 	global.Usage = func() {
-		fmt.Fprintln(global.Output(), commandHelp)
-		fmt.Fprintln(global.Output(), "  encryption-init    Print a new encryption configuration block")
+		fmt.Fprintln(global.Output(), strings.Replace(commandHelp, "hobalight-agent", name, 1))
+		if name == "hobalight" {
+			fmt.Fprintln(global.Output(), "Storage commands: storage-info, delete, verify, gc")
+		}
 		fmt.Fprintln(global.Output(), "  --ask-password     Read encryption password without echo\n  --help             Show help\n  --version          Show version and platform\n  --config file      Configuration file (overrides HOBALIGHT_CONFIG)\n  --exclude pattern  Repeatable exclusion; replaces environment/config list\n  -c, --comment text Session comment for backup")
 	}
 	if err := global.Parse(args); err != nil {
@@ -68,7 +69,7 @@ func Run(args []string) (result error) {
 		}
 	})
 	if *showVersion {
-		fmt.Printf("hobalight-agent %s %s\n", Version(), Platform())
+		fmt.Printf("%s %s %s\n", name, Version(), Platform())
 		return nil
 	}
 	if len(args) == 0 {
@@ -108,29 +109,13 @@ func Run(args []string) (result error) {
 			return errors.New("usage: refresh")
 		}
 	}
-	if args[0] == "encryption-init" {
-		if len(args) != 1 {
-			return errors.New("usage: encryption-init")
-		}
-		password := os.Getenv("HOBALIGHT_PASSWORD")
-		if *askPassword || password == "" {
-			var e error
-			password, e = cfg.ReadPassword()
-			if e != nil {
-				return e
-			}
-		}
-		profile, e := objectcrypto.NewProfile(password)
-		if e != nil {
-			return e
-		}
-		return yaml.NewEncoder(os.Stdout).Encode(struct {
-			Encryption objectcrypto.Profile `yaml:"encryption"`
-		}{profile})
-	}
 	c, err := loadConfig(*config)
 	if err != nil {
 		return err
+	}
+	transport, endpointErr := selectTransport(c.Storage)
+	if endpointErr != nil && args[0] != "info" {
+		return endpointErr
 	}
 	if *askPassword {
 		password, e := cfg.ReadPassword()
@@ -150,14 +135,18 @@ func Run(args []string) (result error) {
 		if len(args) != 1 {
 			return errors.New("usage: info")
 		}
-		return printInfo(c, os.Stdout)
+		transportName := transport.Name
+		if endpointErr != nil {
+			transportName = "unavailable (" + endpointErr.Error() + ")"
+		}
+		return printInfo(c, name, transportName, os.Stdout)
 	}
 
 	if args[0] == "mcp" {
 		if len(args) != 1 {
 			return errors.New("usage: mcp")
 		}
-		return runMCP(c)
+		return runMCP(c, transport)
 	}
 
 	date := ""
@@ -179,9 +168,19 @@ func Run(args []string) (result error) {
 		if len(args) != 1 {
 			return errors.New("usage: browse [--date YYYY-MM-DD]")
 		}
-		return runBrowse(c, date)
+		return runBrowse(c, date, transport)
 	}
-	s, closeClient, err := openConfiguredAgent(context.Background(), c)
+
+	if args[0] == "backup" {
+		if err := initializeBackupEncryption(&c, backupSource); err != nil {
+			return err
+		}
+	} else if isBackupPath(args) {
+		if err := initializeBackupEncryption(&c, args[0]); err != nil {
+			return err
+		}
+	}
+	s, closeClient, err := openConfiguredAgent(context.Background(), c, transport)
 	if err != nil {
 		return err
 	}
@@ -208,20 +207,58 @@ func Run(args []string) (result error) {
 	case "diff":
 		return s.diffCommand(args[1:], os.Stdout)
 	default:
-		if len(args) == 1 {
-			_, pathErr := os.Stat(args[0])
-			if pathErr == nil || args[0] == "." || args[0] == ".." || strings.ContainsAny(args[0], `/\`) {
-				_, err := s.runBackup(c.Directories, args[0], *comment, os.Stdout, os.Stderr, nil)
-				return err
-			}
+		if isBackupPath(args) {
+			_, err := s.runBackup(c.Directories, args[0], *comment, os.Stdout, os.Stderr, nil)
+			return err
 		}
 		return fmt.Errorf("unknown command %q", args[0])
 	}
 }
 
-func runBrowse(c Config, date string) (result error) {
+func isBackupPath(args []string) bool {
+	if len(args) != 1 {
+		return false
+	}
+	switch args[0] {
+	case "refresh", "restore", "restore-to", "history", "find", "list", "view", "diff":
+		return false
+	}
+	_, err := os.Stat(args[0])
+	return err == nil || args[0] == "." || args[0] == ".." || strings.ContainsAny(args[0], `/\`)
+}
+
+func initializeBackupEncryption(c *Config, explicit string) error {
+	var selected []int
+	if explicit == "" {
+		if len(c.Directories) == 0 {
+			return nil
+		}
+		for i := range c.Directories {
+			selected = append(selected, i)
+		}
+	} else {
+		path, err := filepath.Abs(explicit)
+		if err != nil {
+			return err
+		}
+		target := canonical(path)
+		nearest, length := -1, -1
+		for i, source := range c.Directories {
+			root := canonical(filepath.Clean(source.Path))
+			if withinBackupRoot(root, target) && len(root) > length {
+				nearest, length = i, len(root)
+			}
+		}
+		if nearest >= 0 {
+			selected = append(selected, nearest)
+		}
+	}
+	return c.InitializeEncryption(selected)
+}
+
+func runBrowse(c Config, date string, transport Transport) (result error) {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
-	s, closeClient, err := openConfiguredAgent(ctx, c)
+	s, closeClient, err := openConfiguredAgent(ctx, c, transport)
 	defer func() {
 		stop()
 		if closeClient != nil {

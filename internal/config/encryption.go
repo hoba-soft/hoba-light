@@ -68,7 +68,16 @@ func environmentPasswords(environment []string) []string {
 }
 
 func (c Config) EncryptionRing() (*objectcrypto.Ring, error) {
-	passwords := append([]string(nil), c.Passwords...)
+	profile := c.Encryption
+	if profile.Disabled() || profile.Pending() {
+		profile = nil
+	}
+	return EncryptionRing(c.Passwords, profile)
+}
+
+// EncryptionRing combines provided and environment secrets without loading a file.
+func EncryptionRing(provided []string, profile *objectcrypto.Profile) (*objectcrypto.Ring, error) {
+	passwords := append([]string(nil), provided...)
 	passwords = append(passwords, environmentPasswords(os.Environ())...)
 
 	if raw := os.Getenv("HOBALIGHT_PASSWORDS"); raw != "" {
@@ -92,7 +101,7 @@ func (c Config) EncryptionRing() (*objectcrypto.Ring, error) {
 			keys = append(keys, k)
 		}
 	}
-	return objectcrypto.New(passwords, keys, c.Encryption)
+	return objectcrypto.New(passwords, keys, profile)
 }
 
 // ReadObjectPassword allows skipping an unavailable key during partial recovery.

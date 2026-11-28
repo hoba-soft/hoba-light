@@ -48,45 +48,40 @@ func DefaultPath(binaryDirectory string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	_, writeErr := fmt.Fprintf(f, `# Backup storage. Relative paths use this configuration file's directory.
-# "." stores backups beside this file; absolute paths and http(s) URLs are supported.
+	_, writeErr := fmt.Fprintf(f, `# Local path or HTTP(S) URL. Relative paths use this file's directory.
 storage: .
 
-# Both transports carry HTTP; tcp uses loopback, pipe uses child stdin/stdout.
-transport: pipe
-
-# Source files or directories. Relative paths use this configuration file's directory.
-# An empty list requires an explicit source: hobalight-agent backup <path>.
-# Entries can be plain paths or have their own additional exclusions.
+# Files and directories. An empty list requires a path on the command line.
 # directories:
 #   - ./photos
 #   - path: ./projects
 #     exclude: ["node_modules/", "/build/"]
+#     encryption:
+#       enabled: true
+#       fingerprint: <projects fingerprint>
+#   - path: ./documents/contract.pdf
+#     encryption:
+#       enabled: false
 directories: []
 
-# Number of files processed concurrently; must be a positive integer.
+# Optional. Sources inherit this profile unless overridden.
+# With enabled: true, omit fingerprint to set it on the first interactive backup.
+# encryption:
+#   enabled: true
+#   fingerprint: <global fingerprint>
+
+# Concurrent file workers (positive integer).
 workers: %d
 
-# New uploads: whole (default), fixed, or cdc. Sizes are bytes.
-# fixed defaults to size: 4194304.
-# cdc defaults to min: 1048576, average: 4194304, max: 16777216.
+# whole: no size fields. fixed: size 1–1073741824 (default 4194304).
+# cdc: 1 <= min <= average <= max <= 1073741824; average is a power of two.
+# CDC defaults: min 1048576, average 4194304, max 16777216 bytes.
 chunking:
   mode: whole
 
-# Exclusions applied relative to each source root. Use / even on Windows.
-# Example: exclude: ["*.log", "cache/", "/temp/"]
-# An empty list disables global exclusions.
+# Patterns relative to each source, e.g. ["*.log", "cache/", "/temp/"].
 exclude: []
-
-# gc permanently deletes objects after this many days in trash (positive integer).
-trash_retention_days: %d
-
-# Applied by gc per source. Keep sessions matching either rule.
-# 0 disables a rule; both 0 disable session retention.
-retention:
-  days: 0
-  sessions: 0
-`, DefaultWorkers, DefaultTrashRetentionDays)
+`, DefaultWorkers)
 	return name, errors.Join(writeErr, f.Close())
 }
 
@@ -112,6 +107,7 @@ func LoadAt(name, binaryDirectory string) (Config, error) {
 	if err := decodeYAMLDocument(bytes.NewReader(b), &c, true); err != nil && !errors.Is(err, io.EOF) {
 		return c, fmt.Errorf("%s: %w", name, err)
 	}
+	c.originalYAML = b
 	var fields map[string]yaml.Node
 	if err := yaml.Unmarshal(b, &fields); err != nil {
 		return c, err
@@ -158,7 +154,7 @@ func LoadAt(name, binaryDirectory string) (Config, error) {
 		}
 	}
 	if c.Encryption != nil {
-		if err := c.Encryption.Validate(); err != nil {
+		if err := c.Encryption.ValidateConfig(); err != nil {
 			return c, err
 		}
 	}
@@ -182,21 +178,6 @@ func LoadAt(name, binaryDirectory string) (Config, error) {
 	}
 	if c.Workers < 1 {
 		return c, errors.New("workers must be a positive integer")
-	}
-	if value, ok := os.LookupEnv("HOBALIGHT_TRANSPORT"); ok {
-		c.Transport = value
-	}
-	if value, ok := os.LookupEnv("HOBALIGHT_STORAGE_BINARY"); ok {
-		c.StorageBinary = value
-	}
-	if c.Transport == "" {
-		c.Transport = "pipe"
-	}
-	if c.Transport != "pipe" && c.Transport != "tcp" {
-		return c, errors.New("transport must be pipe or tcp")
-	}
-	if c.StorageBinary != "" && !filepath.IsAbs(c.StorageBinary) {
-		c.StorageBinary = filepath.Join(filepath.Dir(name), c.StorageBinary)
 	}
 	if c.Storage == "" {
 		c.Storage = "."
@@ -256,6 +237,7 @@ const DefaultWorkers = 4
 const DefaultTrashRetentionDays = 30
 
 type Config struct {
+	originalYAML       []byte
 	Encryption         *objectcrypto.Profile `yaml:"encryption,omitempty"`
 	Passwords          []string              `yaml:"-" json:"-"`
 	Chunking           Chunking              `yaml:"chunking,omitempty"`

@@ -18,11 +18,9 @@ import (
 
 func TestStorageSIGTERMReleasesWriterGuard(t *testing.T) {
 	c := newCLI(t)
-	config := filepath.Join(c.root, "storage.conf")
-	yamlFile(t, config, Config{Storage: c.storage})
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	command := exec.CommandContext(ctx, storageBinary, "--config", config, "serve", "--transport", "tcp")
+	command := exec.CommandContext(ctx, storageBinary, "--storage", c.storage, "serve")
 	command.Dir = c.root
 	for _, env := range os.Environ() {
 		if !strings.HasPrefix(strings.ToUpper(env), "HOBALIGHT_") {

@@ -2,8 +2,8 @@ package config
 
 import (
 	"fmt"
-	"github.com/hoba-soft/hoba-light/internal/objectcrypto"
 
+	"github.com/hoba-soft/hoba-light/internal/objectcrypto"
 	"gopkg.in/yaml.v3"
 )
 
@@ -26,18 +26,7 @@ func (s *Source) UnmarshalYAML(node *yaml.Node) error {
 		for i := 0; i < len(node.Content); i += 2 {
 			key := node.Content[i]
 			switch key.Value {
-			case "path", "exclude":
-			case "encryption":
-				profile := node.Content[i+1]
-				if profile.Kind == yaml.MappingNode {
-					for j := 0; j < len(profile.Content); j += 2 {
-						switch profile.Content[j].Value {
-						case "salt", "memory_kib", "iterations", "parallelism", "fingerprint":
-						default:
-							return fmt.Errorf("unknown encryption field %q", profile.Content[j].Value)
-						}
-					}
-				}
+			case "path", "exclude", "encryption":
 			default:
 				return fmt.Errorf("line %d: unknown source field %q", key.Line, key.Value)
 			}
@@ -47,7 +36,7 @@ func (s *Source) UnmarshalYAML(node *yaml.Node) error {
 			return err
 		}
 		if s.Encryption != nil {
-			return s.Encryption.Validate()
+			return s.Encryption.ValidateConfig()
 		}
 		return nil
 	default:

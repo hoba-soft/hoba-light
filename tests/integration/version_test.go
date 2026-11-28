@@ -17,7 +17,7 @@ func TestVersionWithoutStorageOrConfig(t *testing.T) {
 	cmd.Env = append(os.Environ(), "HOBALIGHT_STORAGE="+storage)
 	output, err := cmd.CombinedOutput()
 	must(t, err)
-	pattern := `^hobalight-agent 0\.0\.0-[0-9a-f]{8} ` + runtime.GOOS + `/` + runtime.GOARCH + `$`
+	pattern := `^hobalight 0\.0\.0-[0-9a-f]{8} ` + runtime.GOOS + `/` + runtime.GOARCH + `$`
 	if !regexp.MustCompile(pattern).MatchString(strings.TrimSpace(string(output))) {
 		t.Fatalf("unexpected version: %s", output)
 	}

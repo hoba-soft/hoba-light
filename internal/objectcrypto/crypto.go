@@ -34,6 +34,7 @@ func Unverified(err error) bool {
 }
 
 type Profile struct {
+	Enabled     *bool  `yaml:"enabled,omitempty"`
 	Salt        string `yaml:"salt"`
 	Memory      uint32 `yaml:"memory_kib"`
 	Iterations  uint32 `yaml:"iterations"`

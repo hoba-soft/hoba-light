@@ -10,7 +10,7 @@ import (
 	"strings"
 )
 
-func printInfo(c Config, out io.Writer) error {
+func printInfo(c Options, out io.Writer) error {
 	cwd, err := os.Getwd()
 	if err != nil {
 		return err
@@ -19,38 +19,24 @@ func printInfo(c Config, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(out, "hobalight %s %s\n\nPaths:\n  executable: %q\n  working_directory: %q\n  config: %q\n", Version(), Platform(), binary, cwd, c.Path)
-	paths := make([]string, 0, len(c.Directories))
-	for _, source := range c.Directories {
-		paths = append(paths, source.Path)
-	}
-	fmt.Fprintf(out, "\nEffective settings:\n  storage: %q (%s)\n  directories: %q (%s)\n  workers: %d (%s)\n  exclude: %q (%s)\n  trash_retention_days: %d (%s)\n", c.Storage, c.Sources["storage"], paths, c.Sources["directories"], c.Workers, c.Sources["workers"], c.Exclude, c.Sources["exclude"], c.TrashRetentionDays, c.Sources["trash_retention_days"])
-	fmt.Fprintf(out, "  retention: {days: %d, sessions: %d} (%s)\n", c.Retention.Days, c.Retention.Sessions, c.Sources["retention"])
-	for _, source := range c.Directories {
-		if len(source.Exclude) > 0 {
-			fmt.Fprintf(out, "  exclude for %q: %q\n", source.Path, source.Exclude)
-		}
-	}
-	if strings.HasPrefix(c.Storage, "http://") || strings.HasPrefix(c.Storage, "https://") {
-		fmt.Fprintln(out, "\nRemote storage: maintenance and disk statistics are available on the storage host")
-		return nil
-	}
+	fmt.Fprintf(out, "hobalight-storage %s %s\n\nPaths:\n  executable: %q\n  working_directory: %q\n", Version(), Platform(), binary, cwd)
+	fmt.Fprintf(out, "\nEffective settings:\n  storage: %q\n  trash_retention_days: %d\n  retention: {days: %d, sessions: %d}\n", c.Path, c.TrashRetentionDays, c.Retention.Days, c.Retention.Sessions)
 	fmt.Fprintln(out, "\nStorage paths:")
 	for _, name := range []string{storeMarker, "objects", "trash"} {
-		fmt.Fprintf(out, "  %s: %q\n", name, filepath.Join(c.Storage, name))
+		fmt.Fprintf(out, "  %s: %q\n", name, filepath.Join(c.Path, name))
 	}
 	fmt.Fprintf(out, "  restore_default: %q\n", filepath.Join(cwd, "hobalight_restore"))
-	if _, err := os.Stat(c.Storage); errors.Is(err, os.ErrNotExist) {
+	if _, err := os.Stat(c.Path); errors.Is(err, os.ErrNotExist) {
 		fmt.Fprintln(out, "\nStorage: not created or unavailable")
 		return nil
 	} else if err != nil {
 		return err
 	}
-	if _, err := os.Stat(filepath.Join(c.Storage, storeMarker)); errors.Is(err, os.ErrNotExist) {
+	if _, err := os.Stat(filepath.Join(c.Path, storeMarker)); errors.Is(err, os.ErrNotExist) {
 		fmt.Fprintln(out, "\nStorage: not initialized")
 		return nil
 	}
-	s, err := readStore(c.Storage)
+	s, err := readStore(c.Path)
 	if err != nil {
 		return err
 	}

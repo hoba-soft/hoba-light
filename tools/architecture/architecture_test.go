@@ -48,7 +48,4 @@ func TestComponentBoundaries(t *testing.T) {
 			}
 		}
 	}
-	if _, err := os.Stat(filepath.Join("..", "..", "cmd", "hobalight")); !os.IsNotExist(err) {
-		t.Fatal("combined entry point remains")
-	}
 }

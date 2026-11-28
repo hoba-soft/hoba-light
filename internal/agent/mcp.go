@@ -14,17 +14,18 @@ import (
 )
 
 type agentMCP struct {
-	config   Config
-	lifetime context.Context
-	jobs     backupJobs
+	transport Transport
+	config    Config
+	lifetime  context.Context
+	jobs      backupJobs
 }
 
-func runMCP(config Config) error {
+func runMCP(config Config, transport Transport) error {
 	signals, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	lifetime, cancel := context.WithCancel(signals)
 	defer cancel()
-	a := &agentMCP{config: config, lifetime: lifetime}
+	a := &agentMCP{config: config, lifetime: lifetime, transport: transport}
 	server := a.server()
 	// SDK shutdown waits for in-flight handlers. Treat stdin EOF as the
 	// same cancellation boundary as a signal so their storage IO can stop.
@@ -135,7 +136,7 @@ func agentTool[In, Out any](a *agentMCP, call func(context.Context, *Agent, In) 
 		if err := ctx.Err(); err != nil {
 			return zero, err
 		}
-		agent, closeStorage, err := openConfiguredAgent(ctx, a.config)
+		agent, closeStorage, err := openConfiguredAgent(ctx, a.config, a.transport)
 		if err != nil {
 			return zero, err
 		}
@@ -152,5 +153,5 @@ type mcpInfo struct {
 }
 
 func (a *agentMCP) info(context.Context, struct{}) (mcpInfo, error) {
-	return mcpInfo{Version: Version(), Config: a.config.Path, Storage: a.config.Storage, Transport: a.config.Transport}, nil
+	return mcpInfo{Version: Version(), Config: a.config.Path, Storage: a.config.Storage, Transport: a.transport.Name}, nil
 }

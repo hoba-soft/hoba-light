@@ -2,9 +2,7 @@ package agent
 
 import (
 	"context"
-	"os"
-	"path/filepath"
-	"runtime"
+	"errors"
 	"strings"
 
 	"github.com/hoba-soft/hoba-light/internal/objectapi"
@@ -12,38 +10,25 @@ import (
 
 type storageReader = objectapi.Reader
 
-func connectStorage(ctx context.Context, c Config) (*objectapi.Client, string, func() error, error) {
-	if strings.HasPrefix(c.Storage, "http://") || strings.HasPrefix(c.Storage, "https://") {
-		client, err := objectapi.New(c.Storage)
-		if err != nil {
-			return nil, "", nil, err
-		}
-		client.Context = ctx
-		return client, "", func() error { return nil }, nil
+// Transport is selected by the executable that hosts the agent.
+type Transport struct {
+	Name    string
+	Connect func(ctx context.Context, endpoint string) (client *objectapi.Client, localRoot string, close func() error, err error)
+}
+
+// HTTPTransport selects the network client for an HTTP(S) storage endpoint.
+func HTTPTransport(endpoint string) (Transport, error) {
+	if !strings.HasPrefix(endpoint, "http://") && !strings.HasPrefix(endpoint, "https://") {
+		return Transport{}, errors.New("hobalight-agent requires an HTTP(S) storage URL; use hobalight for local storage")
 	}
-	binary := c.StorageBinary
-	if binary == "" {
-		executable, err := os.Executable()
-		if err != nil {
-			return nil, "", nil, err
-		}
-		binary = filepath.Join(filepath.Dir(executable), "hobalight-storage")
-		if runtime.GOOS == "windows" {
-			binary += ".exe"
-		}
-	}
-	transport := c.Transport
-	if transport == "" {
-		transport = "pipe"
-	}
-	client, closeChild, err := objectapi.Child(ctx, binary, []string{"--config", c.Path, "serve", "--parent", "--transport", transport}, transport, os.Stderr)
+	return Transport{Name: "http", Connect: connectHTTP}, nil
+}
+
+func connectHTTP(ctx context.Context, endpoint string) (*objectapi.Client, string, func() error, error) {
+	client, err := objectapi.New(endpoint)
 	if err != nil {
 		return nil, "", nil, err
 	}
 	client.Context = ctx
-	if _, err = client.Sessions(); err != nil {
-		closeChild()
-		return nil, "", nil, err
-	}
-	return client, c.Storage, closeChild, nil
+	return client, "", func() error { client.HTTP.CloseIdleConnections(); return nil }, nil
 }

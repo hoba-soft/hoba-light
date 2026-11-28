@@ -68,7 +68,7 @@ func testMCPShutdownCancelsActiveRestore(t *testing.T, notify string) {
 	config := filepath.Join(c.root, "signal.conf")
 	destination := filepath.Join(c.root, "restore")
 	yamlFile(t, config, Config{Storage: server.URL})
-	command := exec.CommandContext(ctx, testBinary, "--config", config, "mcp")
+	command := exec.CommandContext(ctx, standaloneAgentBinary, "--config", config, "mcp")
 	command.Dir = c.root
 	for _, env := range os.Environ() {
 		if !strings.HasPrefix(strings.ToUpper(env), "HOBALIGHT_") {
