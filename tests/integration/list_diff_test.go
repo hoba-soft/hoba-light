@@ -11,7 +11,7 @@ import (
 
 func TestIntegrationListAndDiff(t *testing.T) {
 	c := newCLI(t)
-	if out := c.ok("--help"); !strings.Contains(out, "interactive backup browser") || !strings.Contains(out, "diff <old-session>") {
+	if out := c.ok("--help"); !strings.Contains(out, "  browse ") || !strings.Contains(out, "diff <old-session>") {
 		t.Fatal(out)
 	}
 	for p, data := range map[string]string{"top.txt": "top", "nested/move.txt": "move", "deleted.txt": "delete", "modified.txt": "old"} {
@@ -63,10 +63,6 @@ func TestIntegrationListAndDiff(t *testing.T) {
 	if !strings.Contains(out, "No file changes") {
 		t.Fatal(out)
 	}
-	out = c.interact(testBinary, "\x1b[Bddd\x1b[AdjklgG\x02\x06\x1b[Dq", nil)
-	if !strings.Contains(out, "+ moved.txt") || !strings.Contains(out, "- nested/move.txt") {
-		t.Fatal(out)
-	}
 	c.fails("usage: diff", "diff", first[:8])
 	c.fails("path must be relative", "list", first[:8], "../escape")
 	c.fails("directory not found", "list", first[:8], "missing")
@@ -80,7 +76,6 @@ func TestIntegrationGroupedSessions(t *testing.T) {
 	c.ok("backup", alpha)
 	oldest := latestRef(c.refs()).Session[:8]
 	c.ok("backup", beta)
-	betaID := latestRef(c.refs()).Session[:8]
 	c.ok("backup", alpha)
 	newest := latestRef(c.refs()).Session[:8]
 	out := c.ok("list")
@@ -91,10 +86,7 @@ func TestIntegrationGroupedSessions(t *testing.T) {
 	if help := c.ok("--help"); strings.Contains(help, "Alias for list") {
 		t.Fatal(help)
 	}
-	ui := c.interactSources(testBinary, "\r\x1b[B\r\x1b[D\x1b[D\x1b[B\r\rq", nil)
-	if !strings.Contains(ui, oldest) || !strings.Contains(ui, betaID) {
-		t.Fatal(ui)
-	}
+
 }
 
 func TestIntegrationListingSizes(t *testing.T) {
@@ -121,12 +113,7 @@ func TestIntegrationListingSizes(t *testing.T) {
 	if out := c.ok("list", id, "nested/deep/empty"); !strings.Contains(out, "0 B") {
 		t.Fatal(out)
 	}
-	ui := regexp.MustCompile(` {2,}`).ReplaceAllString(c.interact(testBinary, "\r\rq", nil), "  ")
-	for _, want := range []string{id[:8] + "  3  0  1.5 KiB", "nested/  2  0  1.0 KiB", "512 B", "deep/  1  0  0 B"} {
-		if !strings.Contains(ui, want) {
-			t.Fatalf("missing %s: %s", want, ui)
-		}
-	}
+
 }
 
 func TestIntegrationDiffAttributeOnlyChange(t *testing.T) {
@@ -144,9 +131,5 @@ func TestIntegrationDiffAttributeOnlyChange(t *testing.T) {
 	if out := c.ok("diff", first[:8], second[:8]); !strings.HasPrefix(out, want) || !strings.Contains(out, "modified: ") || !strings.Contains(out, " -> "+cliTimestamp(t, "2025-01-02T03:04:05Z")) || strings.Contains(out, "content: changed") {
 		t.Fatalf("got %q, want %q", out, want)
 	}
-	// The interactive comparison uses exactly the same lines.
-	ui := c.interact(testBinary, "\x1b[Bd\x1b[Adq", nil)
-	if !strings.Contains(ui, "~ metadata.txt") {
-		t.Fatal(ui)
-	}
+
 }

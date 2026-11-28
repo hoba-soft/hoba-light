@@ -117,15 +117,13 @@ func build(o options) error {
 	if o.targetOS == "windows" {
 		ext = ".exe"
 	}
-	cmd := exec.Command("go", "build", "-trimpath", "-buildvcs=false", "-ldflags", fmt.Sprintf("-X %s/internal/hobalight.BuildVersion=%s -X %s/internal/hobalight.BuildCommit=%s", module, o.version, module, o.commit), "-o", filepath.Join(stage, "hobalight"+ext), "./cmd/hobalight")
-	cmd.Env = append(os.Environ(), "CGO_ENABLED=0", "GOOS="+o.targetOS, "GOARCH="+o.arch)
-	cmd.Stdout = os.Stdout
-	cmd.Stderr = os.Stderr
-	if err = cmd.Run(); err != nil {
-		return err
-	}
-	if err = copyFile(filepath.Join(stage, "hobalight"+ext), filepath.Join(stage, "hl"+ext), 0755); err != nil {
-		return err
+	for _, component := range []string{"agent", "storage"} {
+		cmd := exec.Command("go", "build", "-trimpath", "-buildvcs=false", "-ldflags", fmt.Sprintf("-X %s/internal/%s.BuildVersion=%s -X %s/internal/%s.BuildCommit=%s", module, component, o.version, module, component, o.commit), "-o", filepath.Join(stage, "hobalight-"+component+ext), "./cmd/hobalight-"+component)
+		cmd.Env = append(os.Environ(), "CGO_ENABLED=0", "GOOS="+o.targetOS, "GOARCH="+o.arch)
+		cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
+		if err = cmd.Run(); err != nil {
+			return err
+		}
 	}
 	docs, err := documentation()
 	if err != nil {
@@ -254,8 +252,8 @@ func writeArchive(root, name string, windows bool) (err error) {
 }
 func linuxPackages(o options, stage string, docs []string, base, work string) error {
 	contents := []map[string]any{
-		{"src": filepath.Join(stage, "hobalight"), "dst": "/usr/bin/hobalight", "file_info": map[string]any{"mode": 0755}},
-		{"src": "/usr/bin/hobalight", "dst": "/usr/bin/hl", "type": "symlink"},
+		{"src": filepath.Join(stage, "hobalight-agent"), "dst": "/usr/bin/hobalight-agent", "file_info": map[string]any{"mode": 0755}},
+		{"src": filepath.Join(stage, "hobalight-storage"), "dst": "/usr/bin/hobalight-storage", "file_info": map[string]any{"mode": 0755}},
 	}
 	for _, file := range docs {
 		contents = append(contents, map[string]any{"src": filepath.Join(stage, file), "dst": "/usr/share/doc/hobalight/" + filepath.ToSlash(file), "file_info": map[string]any{"mode": 0644}})
@@ -283,11 +281,10 @@ func xmlText(value string) string {
 }
 func macPackage(o options, stage string, docs []string, base, work string) error {
 	root := filepath.Join(work, "root")
-	if err := copyFile(filepath.Join(stage, "hobalight"), filepath.Join(root, "usr/local/bin/hobalight"), 0755); err != nil {
-		return err
-	}
-	if err := os.Symlink("hobalight", filepath.Join(root, "usr/local/bin/hl")); err != nil {
-		return err
+	for _, name := range []string{"hobalight-agent", "hobalight-storage"} {
+		if err := copyFile(filepath.Join(stage, name), filepath.Join(root, "usr/local/bin", name), 0755); err != nil {
+			return err
+		}
 	}
 	for _, file := range docs {
 		if err := copyFile(filepath.Join(stage, file), filepath.Join(root, "usr/local/share/doc/hobalight", file), 0644); err != nil {
@@ -331,8 +328,8 @@ func windowsManifest(o options, stage string, docs []string) string {
    <Component Id="MainExecutable" Guid="*"><File Id="HobaLightExe" Source="%s" KeyPath="yes"/>
     <Environment Id="InstallPath" Name="PATH" Value="[INSTALLFOLDER]" Action="set" Part="last" System="yes" Permanent="no"/>
    </Component>
-   <Component Id="AliasExecutable" Guid="*"><File Id="AliasExe" Source="%s" KeyPath="yes"/></Component>
-`, xmlText(o.version), upgradeCode, xmlText(filepath.Join(stage, "hobalight.exe")), xmlText(filepath.Join(stage, "hl.exe")))
+   <Component Id="StorageExecutable" Guid="*"><File Id="StorageExe" Source="%s" KeyPath="yes"/></Component>
+`, xmlText(o.version), upgradeCode, xmlText(filepath.Join(stage, "hobalight-agent.exe")), xmlText(filepath.Join(stage, "hobalight-storage.exe")))
 	// Preserve documentation paths so relative README links work after install.
 	for _, dir := range []string{".", "configs", "docs"} {
 		if dir != "." {
@@ -349,7 +346,7 @@ func windowsManifest(o options, stage string, docs []string) string {
 		}
 	}
 
-	b.WriteString("</Directory></StandardDirectory><Feature Id=\"Complete\" Level=\"1\"><ComponentRef Id=\"MainExecutable\"/><ComponentRef Id=\"AliasExecutable\"/>")
+	b.WriteString("</Directory></StandardDirectory><Feature Id=\"Complete\" Level=\"1\"><ComponentRef Id=\"MainExecutable\"/><ComponentRef Id=\"StorageExecutable\"/>")
 	for i := range docs {
 		fmt.Fprintf(&b, "<ComponentRef Id=\"Doc%d\"/>", i)
 	}

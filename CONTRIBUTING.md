@@ -3,7 +3,8 @@
 Run commands from the directory containing `go.mod`. Requires Go 1.23 or newer.
 
 ```sh
-go build -trimpath -o bin/hl ./cmd/hobalight
+go build -trimpath -o bin/hobalight-agent ./cmd/hobalight-agent
+go build -trimpath -o bin/hobalight-storage ./cmd/hobalight-storage
 go vet ./...
 go test -race -count=1 ./...
 ```
@@ -14,9 +15,13 @@ Integration tests build and run the real CLI with temporary data.
 
 ## Code
 
-- `cmd/hobalight`: entry point.
-- `internal/hobalight`: commands, storage and terminal UI.
-- `tests/integration`: CLI and browser tests.
+- `cmd/hobalight-agent`, `cmd/hobalight-storage`: thin entry points.
+- `internal/agent`: source scanning, backup, restore and query commands.
+- `internal/storage`: filesystem backend, integrity, deletion and retention.
+- `internal/objectapi`: opaque object protocol and transports.
+- `internal/model`: shared object schema.
+- `internal/config`: configuration loading and validation.
+- `tests/integration`: CLI tests.
 - `configs/hobalight.conf.example`: must match the generated config.
 
 Keep these rules when changing storage:
@@ -27,7 +32,6 @@ Keep these rules when changing storage:
 - Protect restore paths from traversal, symlinks and overwriting different files.
 - Use writer/maintenance coordination for storage changes.
 - Stream large content; keep memory use bounded and allow cancellation.
-- Clear browser caches after changes and keep CLI/browser behavior in sync.
 
 See [storage design](docs/storage-backends.md) for the backend contract.
 
@@ -43,8 +47,10 @@ Linux installers need nFPM 2.47.0. macOS installers need `pkgbuild` and
 
 The same workflow runs in both repositories. Work in `hoba/hoba-light`, then
 copy finished changes to the root of `hoba-light`; also copy the workflow.
-Keep shared files identical. Main pushes create tags and releases with installers,
-archives and checksums. CI tests install, upgrade and removal on six platforms.
+Keep shared files identical. The workflow starts manually and defaults to
+building and testing packages. Enable `publish` on main to tag and publish
+the packages after all six platform jobs pass. A retry can update a draft.
+CI tests install, package replacement and removal on six platforms.
 
 Versions use `<major>.<first-parent commit count>.0`: major `0` in `hoba`, `1` in
 `hoba-light`. Binaries also show the source commit. MSI limits are 255, 255, 65535.

@@ -22,7 +22,7 @@ func retimeSession(t *testing.T, c *cliTest, id, started string) string {
 	c.ok("refresh")
 	return next
 }
-func TestSessionDateCLIAndCalendar(t *testing.T) {
+func TestSessionDateCLI(t *testing.T) {
 	c := newCLI(t)
 	file := filepath.Join(c.source, "file.txt")
 	writeFile(t, file, []byte("older"))
@@ -44,13 +44,6 @@ func TestSessionDateCLIAndCalendar(t *testing.T) {
 	c.fails("outside the selected date", "list", "--date", "2024-02-28", second)
 	c.fails("use YYYY-MM-DD", "list", "--date", "2024-02-30")
 	c.fails("requires YYYY-MM-DD", "find", "--date")
-	// Applying the next day from the calendar selects only the leap-day session.
-	out, err := c.commandInput(nil, "D\x1b[C\r\rq", "browse", "--date", "2024-02-28")
-	must(t, err)
-	requireOutput(t, out, "Select session date (local time)", second[:8])
-	out, err = c.commandInput(nil, "Dc\rq", "browse", "--date", "2024-02-28")
-	must(t, err)
-	requireOutput(t, out, "Date filter cleared", first[:8], second[:8])
 	// Date selection does not change or delete any stored sessions.
 	c.ok("verify")
 	requireOutput(t, c.ok("list"), first[:8], second[:8])

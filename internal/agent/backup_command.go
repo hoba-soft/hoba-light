@@ -1,0 +1,291 @@
+package agent
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"log"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/hoba-soft/hoba-light/internal/config"
+	"github.com/hoba-soft/hoba-light/internal/model"
+	"github.com/hoba-soft/hoba-light/internal/objectcrypto"
+)
+
+func parseBackupArgs(args []string, comment string) (string, string, error) {
+	var selected []string
+	options := true
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+		if options && (arg == "--comment" || arg == "-c") {
+			if i+1 >= len(args) {
+				return "", "", fmt.Errorf("%s requires text", arg)
+			}
+			i++
+			comment = args[i]
+			continue
+		}
+		if options && strings.HasPrefix(arg, "-c=") {
+			comment = strings.TrimPrefix(arg, "-c=")
+			continue
+		}
+		if options && strings.HasPrefix(arg, "--comment=") {
+			comment = strings.TrimPrefix(arg, "--comment=")
+			continue
+		}
+		if options && arg == "--" {
+			options = false
+			continue
+		}
+		if options && strings.HasPrefix(arg, "-") {
+			return "", "", fmt.Errorf("unknown backup option %q", arg)
+		}
+		selected = append(selected, arg)
+	}
+	if len(selected) > 1 {
+		return "", "", errors.New("backup accepts one file or directory")
+	}
+	explicit := ""
+	if len(selected) == 1 {
+		explicit = selected[0]
+		if explicit == "" {
+			return "", "", errors.New("backup source must not be empty")
+		}
+	}
+	return explicit, comment, nil
+}
+
+func (s *Agent) runBackup(dirs []config.Source, explicit, comment string, output, status io.Writer, progress func(progressUpdate)) (savedBackup, error) {
+	if explicit != "" {
+		path, err := filepath.Abs(explicit)
+		if err != nil {
+			return savedBackup{}, err
+		}
+		source := config.Source{Path: path}
+		resolved := canonical(path)
+		nearest := -1
+		for _, configured := range dirs {
+			root := canonical(filepath.Clean(configured.Path))
+			if withinBackupRoot(root, resolved) && len(root) > nearest {
+				source.Encryption = configured.Encryption
+				nearest = len(root)
+			}
+			if len(configured.Exclude) > 0 && canonical(filepath.Clean(configured.Path)) == resolved {
+				source.Exclude = append(source.Exclude, configured.Exclude...)
+			}
+		}
+		selectedProfile := source.Encryption
+		if selectedProfile == nil {
+			selectedProfile = s.crypto.WriteProfile()
+		}
+		selectedID := ""
+		if selectedProfile != nil {
+			selectedID = selectedProfile.Fingerprint
+		}
+		for _, configured := range dirs {
+			root := canonical(filepath.Clean(configured.Path))
+			profile := configured.Encryption
+			if profile == nil {
+				profile = s.crypto.WriteProfile()
+			}
+			id := ""
+			if profile != nil {
+				id = profile.Fingerprint
+			}
+			if root != resolved && withinBackupRoot(resolved, root) && id != selectedID {
+				return savedBackup{}, fmt.Errorf("explicit source contains configured directory %q with a different encryption profile; back up sources separately", configured.Path)
+			}
+		}
+		dirs = []config.Source{source}
+	}
+	if len(dirs) == 0 {
+		return savedBackup{}, errors.New("no backup sources configured: specify backup <path> or set directories in the config")
+	}
+	writers, err := s.backupWriters(dirs)
+	if err != nil {
+		return savedBackup{}, err
+	}
+	lf, err := s.backupLog()
+	if err != nil {
+		return savedBackup{}, err
+	}
+	defer lf.Close()
+	s.logger = log.New(lf, "", log.Ldate|log.Ltime|log.Lmicroseconds|log.LUTC)
+	if len(dirs) == 1 {
+		dir := dirs[0]
+		return s.backupOne(dir, comment, output, status, progress, writers[0])
+	}
+	return s.backupRun(dirs, comment, output, status, progress, writers)
+}
+
+func (s *Agent) backupOne(dir config.Source, comment string, output, status io.Writer, progress func(progressUpdate), writer *objectcrypto.Ring) (savedBackup, error) {
+	local, err := compileExcludes(dir.Exclude)
+	if err != nil {
+		return savedBackup{}, err
+	}
+	source, err := filepath.Abs(dir.Path)
+	if err != nil {
+		return savedBackup{}, err
+	}
+	display := newBackupDisplay(status, source)
+	previous := s.progress
+	s.progress = backupProgress(display, progress)
+	defer func() { s.progress = previous }()
+	var summary backupSummary
+	global := s.crypto
+	s.crypto = writer
+	part, err := s.backupSource(source, &summary, slices.Concat(s.excludes, local), nil)
+	s.crypto = global
+	var result savedBackup
+	if err == nil {
+		part.Comment = comment
+		result, err = s.publishBackupSession(part)
+	}
+	display.finish(result.id, err)
+	if result.id != "" {
+		err = errors.Join(err, summary.print(output))
+	}
+	return result, err
+}
+
+func backupProgress(display *backupDisplay, report func(progressUpdate)) func(progressUpdate) {
+	if report == nil {
+		return display.update
+	}
+	return func(update progressUpdate) {
+		display.update(update)
+		report(update)
+	}
+}
+
+func (s *Agent) backupRun(dirs []config.Source, comment string, output, status io.Writer, report func(progressUpdate), writers []*objectcrypto.Ring) (savedBackup, error) {
+	run := Session{
+		Directory: model.SourcesDirectory,
+		Started:   timestamp(time.Now()),
+		Comment:   comment,
+		Version:   Version(),
+		Platform:  Platform(),
+		Files:     []string{},
+	}
+	previous := &backupRunFiles{files: make(map[string]backupFileResult), directories: make(map[string]string)}
+	seen := make(map[string]bool)
+	var failures []error
+	var summaries []backupSummary
+	completed := 0
+	fatal := false
+	for i, entry := range dirs {
+		source, err := filepath.Abs(entry.Path)
+		if err != nil {
+			return savedBackup{}, err
+		}
+		local, err := compileExcludes(entry.Exclude)
+		if err != nil {
+			return savedBackup{}, fmt.Errorf("%s: %w", source, err)
+		}
+		if i > 0 {
+			fmt.Fprintln(status)
+		}
+		display := newBackupDisplay(status, source)
+		progress := s.progress
+		s.progress = backupProgress(display, report)
+		var summary backupSummary
+		global := s.crypto
+		s.crypto = writers[i]
+		part, scanErr := s.backupSource(source, &summary, slices.Concat(s.excludes, local), previous)
+		s.crypto = global
+		s.progress = progress
+		if err := s.client.Context.Err(); err != nil {
+			display.finishSource(err)
+			return savedBackup{}, err
+		}
+
+		sourceStatus := part.Status
+		switch {
+		case scanErr != nil:
+			sourceStatus = sessionFailed
+			message := fmt.Sprintf("%s: %v", portable(source), scanErr)
+			run.Errors = append(run.Errors, message)
+			s.logger.Printf("error %s", message)
+			failures = append(failures, fmt.Errorf("%s: %w", source, scanErr))
+		case part.Status == sessionFailed:
+			fatal = true
+			scanErr = fmt.Errorf("source failed: %d errors", len(part.Errors))
+		default:
+			completed++
+			if part.Status == sessionCompletedWithErrors {
+				scanErr = &partialBackupError{fmt.Errorf("source incomplete: %d errors", len(part.Errors))}
+			}
+		}
+		display.finishSource(scanErr)
+		run.Sources = append(run.Sources, model.SessionSource{Path: portable(source), Status: sourceStatus})
+		run.Errors = append(run.Errors, part.Errors...)
+		for _, id := range part.Files {
+			if !seen[id] {
+				seen[id] = true
+				run.Files = append(run.Files, id)
+			}
+		}
+		if part.Status != "" {
+			summaries = append(summaries, summary)
+		}
+	}
+	run.Status = sessionCompleted
+	if len(run.Errors) > 0 {
+		run.Status = sessionCompletedWithErrors
+	}
+	if fatal || completed == 0 {
+		run.Status = sessionFailed
+	}
+	result, err := s.publishBackupSession(run)
+	if result.id != "" {
+		fmt.Fprintf(status, "Session %.8s: %d sources, %d files\n", result.id, len(run.Sources), len(run.Files))
+		for _, summary := range summaries {
+			err = errors.Join(err, summary.print(output))
+		}
+	}
+	return result, errors.Join(err, errors.Join(failures...))
+}
+
+func withinBackupRoot(root, target string) bool {
+	rel, err := filepath.Rel(root, target)
+	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+}
+
+// Preflight every required key before logs, scanning or publishing any object.
+func (s *Agent) backupWriters(dirs []config.Source) ([]*objectcrypto.Ring, error) {
+	writers := make([]*objectcrypto.Ring, len(dirs))
+	roots := make([]string, len(dirs))
+	ids := make([]string, len(dirs))
+	for i, source := range dirs {
+		p := source.Encryption
+		if p == nil {
+			p = s.crypto.WriteProfile()
+		}
+		var err error
+		writers[i], err = s.crypto.WithProfile(p)
+		if err != nil {
+			return nil, err
+		}
+		roots[i] = canonical(filepath.Clean(source.Path))
+		if p != nil {
+			ids[i] = p.Fingerprint
+		}
+		for j := 0; j < i; j++ {
+			if ids[i] != ids[j] && (withinBackupRoot(roots[i], roots[j]) || withinBackupRoot(roots[j], roots[i])) {
+				return nil, fmt.Errorf("overlapping backup sources %q and %q use different encryption profiles", dirs[j].Path, source.Path)
+			}
+		}
+	}
+	if err := s.crypto.CheckWrite(); err != nil {
+		return nil, err
+	}
+	for i, writer := range writers {
+		if err := writer.CheckWrite(); err != nil {
+			return nil, fmt.Errorf("source %s: %w", dirs[i].Path, err)
+		}
+	}
+	return writers, nil
+}

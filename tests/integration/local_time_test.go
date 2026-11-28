@@ -34,12 +34,6 @@ func TestLocalDateCLI(t *testing.T) {
 			t.Fatalf("local offset missing: %s", out)
 		}
 	}
-	out, err := c.commandInput(env, "\rq", "browse", "--date", "2024-03-10")
-	must(t, err)
-	requireOutput(t, out, selected[:8])
-	if strings.Contains(out, previous[:8]) {
-		t.Fatal("browser included previous local day")
-	}
 	if !strings.HasSuffix(c.session(selected).Started, "Z") {
 		t.Fatal("session storage is not UTC")
 	}

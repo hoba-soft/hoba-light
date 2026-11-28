@@ -51,12 +51,12 @@ func TestIntegrationDamagedObjects(t *testing.T) {
 			var f File
 			fp := c.object(fid)
 			decodeFile(t, fp, &f)
-			blob := c.object(f.Blob)
+			blob := c.object(f.Chunks[0].Blob)
 			want := ""
 			switch scenario {
 			case "missing-blob":
 				must(t, os.Remove(blob))
-				want = f.Blob
+				want = f.Chunks[0].Blob
 			case "broken-zip":
 				writeFile(t, blob, []byte("not a ZIP"))
 				want = "not a valid zip"
@@ -86,7 +86,7 @@ func TestIntegrationDamagedObjects(t *testing.T) {
 				yamlFile(t, fp, f)
 				want = "file metadata checksum mismatch"
 			case "invalid-blob-reference":
-				f.Blob = "../../escape"
+				f.Chunks[0].Blob = "../../escape"
 				yamlFile(t, fp, f)
 				want = "invalid blob reference"
 			}
@@ -107,14 +107,12 @@ func TestIntegrationCorruptCachedMetadata(t *testing.T) {
 	writeFile(t, c.object(fid), []byte("{}\n"))
 	refs := c.refs()
 	c.fails("file metadata checksum mismatch", "restore-to", refs[0].Session[:8], ".", filepath.Join(c.root, "damaged"))
-	// The next backup rebuilds the damaged metadata from the unchanged source.
-	c.ok("backup", c.source)
-	refs = c.refs()
-	for _, ref := range refs {
-		dest := filepath.Join(c.root, "restore-"+ref.Session[:8])
-		c.ok("restore-to", ref.Session[:8], ".", dest)
-		assertTree(t, dest, map[string][]byte{"file": []byte("original")})
+	damaged := readFile(t, c.object(fid))
+	c.fails("session failed", "backup", c.source)
+	if !bytes.Equal(damaged, readFile(t, c.object(fid))) {
+		t.Fatal("damaged metadata was replaced")
 	}
+
 }
 
 func TestIntegrationMissingBlobWithChangedContentPreservesCompanion(t *testing.T) {
@@ -124,67 +122,33 @@ func TestIntegrationMissingBlobWithChangedContentPreservesCompanion(t *testing.T
 	c.ok("backup", c.source)
 	info, err := os.Stat(name)
 	must(t, err)
+	fid := c.ids('F')[0]
+	original := readFile(t, c.object(fid))
 	must(t, os.Remove(c.object(c.ids('B')[0])))
 	writeFile(t, name, []byte("other"))
 	must(t, os.Chtimes(name, info.ModTime(), info.ModTime()))
-	c.ok("backup", c.source)
-	dest := filepath.Join(c.root, "latest")
-	c.ok("restore-to", latestRef(c.refs()).Session[:8], ".", dest)
-	assertTree(t, dest, map[string][]byte{"file": []byte("other")})
-
+	c.fails("session failed", "backup", c.source)
+	if !bytes.Equal(original, readFile(t, c.object(fid))) {
+		t.Fatal("conflicting metadata replaced")
+	}
 }
 
-func TestIntegrationForceRereadsUnchangedMetadata(t *testing.T) {
+func TestIntegrationBackupForceRejected(t *testing.T) {
 	c := newCLI(t)
-	name := filepath.Join(c.source, "file")
-	writeFile(t, name, []byte("first"))
-	c.ok("backup", c.source)
-	info, err := os.Stat(name)
-	must(t, err)
-	writeFile(t, name, []byte("other"))
-	must(t, os.Chtimes(name, info.ModTime(), info.ModTime()))
-	c.ok("backup", c.source)
-	if len(c.ids('B')) != 1 {
-		t.Fatal("unchanged metadata was reread without --force")
-	}
-	first := c.refs()[0].Session
-	fid := c.session(first).Files[0]
-	originalCompanion := readFile(t, c.object(fid))
-	c.ok("backup", "--force", c.source)
-	if latest := c.session(latestRef(c.refs()).Session); latest.Files[0] != fid {
-		t.Fatal("force changed companion ID")
-	}
-	archived, err := filepath.Glob(filepath.Join(c.storage, "trash", fid+"-*.broken"))
-	must(t, err)
-	if len(archived) != 1 || !bytes.Equal(readFile(t, archived[0]), originalCompanion) {
-		t.Fatal("old companion was not archived intact")
-	}
-	// Old sessions now resolve the updated companion, as explicitly requested.
-	for _, ref := range c.refs() {
-		dest := filepath.Join(c.root, "restore-"+ref.Session[:8])
-		c.ok("restore-to", ref.Session[:8], ".", dest)
-		assertTree(t, dest, map[string][]byte{"file": []byte("other")})
-	}
-	if len(c.ids('B')) != 2 || len(c.ids('F')) != 1 {
-		t.Fatal("original blob lost or companion duplicated")
-	}
-
+	c.fails("unknown backup option", "backup", "--force", c.source)
 }
 
-func TestIntegrationForceRepairsDamagedBlob(t *testing.T) {
+func TestIntegrationBackupDoesNotRepairDamagedBlob(t *testing.T) {
 	c := newCLI(t)
 	writeFile(t, filepath.Join(c.source, "file"), []byte("original"))
 	c.ok("backup", c.source)
-	first := c.refs()[0].Session
-	writeFile(t, c.object(c.ids('B')[0]), []byte("damaged"))
-	c.ok("backup", c.source)
-	c.fails("not a valid zip", "restore-to", first[:8], ".", filepath.Join(c.root, "damaged"))
-	c.ok("backup", "--force", c.source)
-	for _, ref := range c.refs() {
-		dest := filepath.Join(c.root, "restore-"+ref.Session[:8])
-		c.ok("restore-to", ref.Session[:8], ".", dest)
-		assertTree(t, dest, map[string][]byte{"file": []byte("original")})
+	bid := c.ids('B')[0]
+	writeFile(t, c.object(bid), []byte("damaged"))
+	c.fails("session failed", "backup", c.source)
+	if string(readFile(t, c.object(bid))) != "damaged" {
+		t.Fatal("backup replaced blob")
 	}
+	c.fails("integrity", "verify")
 }
 
 func TestIntegrationCompanionReuseWithoutPreviousSessions(t *testing.T) {
@@ -197,10 +161,10 @@ func TestIntegrationCompanionReuseWithoutPreviousSessions(t *testing.T) {
 	for _, id := range c.ids('S') {
 		must(t, os.Remove(c.object(id)))
 	}
-	must(t, os.RemoveAll(filepath.Join(c.storage, "sessions")))
-	makeDir(t, filepath.Join(c.storage, "sessions"))
+	must(t, os.RemoveAll(c.cacheDir()))
+	makeDir(t, c.cacheDir())
 	// Corrupt session references must not affect direct companion lookup either.
-	badRef := filepath.Join(c.storage, "sessions", "broken.yaml")
+	badRef := filepath.Join(c.cacheDir(), "broken.yaml")
 	writeFile(t, badRef, []byte("[invalid"))
 	writeFile(t, name, []byte("other"))
 	must(t, os.Chtimes(name, info.ModTime(), info.ModTime()))

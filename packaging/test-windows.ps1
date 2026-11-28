@@ -11,32 +11,32 @@ function Invoke-Msi([string]$Operation, [string]$Package) {
 }
 function Assert-Version([string]$Executable, [string]$Expected) {
     $text = & $Executable --version
-    if ($LASTEXITCODE -ne 0 -or $text -notlike "hobalight $Expected-*") { throw "Unexpected version: $text" }
+    if ($LASTEXITCODE -ne 0 -or $text -notlike "$([IO.Path]::GetFileNameWithoutExtension($Executable)) $Expected-*") { throw "Unexpected version: $text" }
 }
 $root = Join-Path $env:ProgramFiles 'hobalight'
 $previous = "dist-previous/hobalight_0.0.0_windows_$Arch.msi"
 $current = "dist/hobalight_${Version}_windows_$Arch.msi"
 Invoke-Msi '/i' $previous
-Assert-Version (Join-Path $root 'hobalight.exe') '0.0.0'
+Assert-Version (Join-Path $root 'hobalight-agent.exe') '0.0.0'
 $profileBefore = $env:USERPROFILE
 $testProfile = Join-Path $env:RUNNER_TEMP ('hobalight-profile-' + [Guid]::NewGuid().ToString())
 New-Item -ItemType Directory -Path $testProfile | Out-Null
 try {
     $env:USERPROFILE = $testProfile
-    & (Join-Path $root 'hobalight.exe') info
+    & (Join-Path $root 'hobalight-agent.exe') info
     if ($LASTEXITCODE -ne 0) { throw 'Installed executable failed' }
     $config = Join-Path $testProfile '.hobalight/hobalight.conf'
     $configBefore = [IO.File]::ReadAllText($config)
     $marker = Join-Path $testProfile '.hobalight/preserve'
     Set-Content $marker 'keep user data'
     Invoke-Msi '/i' $current
-    Assert-Version (Join-Path $root 'hl.exe') $Version
+    Assert-Version (Join-Path $root 'hobalight-storage.exe') $Version
     $machinePath = [Environment]::GetEnvironmentVariable('Path', 'Machine') -split ';'
     if (-not ($machinePath | Where-Object { $_.TrimEnd('\') -eq $root })) { throw 'PATH entry missing' }
     if (Test-Path (Join-Path $root 'hobalight.conf')) { throw 'Installer placed an active config beside the executable' }
     if ([IO.File]::ReadAllText($config) -ne $configBefore) { throw 'Upgrade changed config' }
     Invoke-Msi '/x' $current
-    if (Test-Path (Join-Path $root 'hobalight.exe')) { throw 'Uninstall left executable' }
+    if (Test-Path (Join-Path $root 'hobalight-agent.exe')) { throw 'Uninstall left executable' }
     $machinePath = [Environment]::GetEnvironmentVariable('Path', 'Machine') -split ';'
     if ($machinePath | Where-Object { $_.TrimEnd('\') -eq $root }) { throw 'Uninstall left PATH entry' }
     if ([IO.File]::ReadAllText($config) -ne $configBefore -or -not (Test-Path $marker)) { throw 'Uninstall changed user data' }

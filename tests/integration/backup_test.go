@@ -56,13 +56,13 @@ func TestIntegrationSnapshotLifecycle(t *testing.T) {
 	if len(c.ids('B')) != 4 || len(c.ids('F')) != 5 {
 		t.Fatal("unchanged backup created duplicate objects")
 	}
-	logs, err := os.ReadDir(filepath.Join(c.storage, "logs"))
+	logs, err := os.ReadDir(filepath.Join(c.root, "home", ".hobalight", "agent-logs"))
 	must(t, err)
 	var logText string
 	for _, l := range logs {
-		logText += string(readFile(t, filepath.Join(c.storage, "logs", l.Name())))
+		logText += string(readFile(t, filepath.Join(c.root, "home", ".hobalight", "agent-logs", l.Name())))
 	}
-	for _, message := range []string{"reason=unchanged_metadata", "file=", "blob="} {
+	for _, message := range []string{"reason=unchanged_metadata", "file=", "chunks="} {
 		if !strings.Contains(logText, message) {
 			t.Fatalf("missing log detail %q", message)
 		}
@@ -119,10 +119,15 @@ func TestIntegrationEmptyAndFailedSources(t *testing.T) {
 	dest := filepath.Join(c.root, "empty restore")
 	c.ok("restore-to", id[:8], ".", dest)
 	assertTree(t, dest, map[string][]byte{})
-	yamlFile(t, filepath.Join(c.root, "hobalight.conf"), Config{Directories: []string{filepath.Join(c.root, "missing"), c.source}})
+	yamlFile(t, filepath.Join(c.root, "hobalight.conf"), Config{Directories: []Source{{Path: filepath.Join(c.root, "missing")}, {Path: c.source}}})
 	c.fails("missing", "--config", filepath.Join(c.root, "hobalight.conf"), "backup")
-	if len(c.refs()) != 2 {
+	refs := c.refs()
+	if len(refs) != 2 {
 		t.Fatal("backup did not continue after failed source")
+	}
+	mixed := c.session(latestRef(refs).Session)
+	if mixed.Status != "completed_with_errors" || len(mixed.Sources) != 2 || mixed.Sources[0].Status != "failed" || mixed.Sources[1].Status != "completed" {
+		t.Fatalf("unexpected backup report: %+v", mixed)
 	}
 	c.fails("outside storage", "backup", c.storage)
 	file := filepath.Join(c.root, "regular")

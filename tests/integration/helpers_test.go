@@ -3,6 +3,8 @@ package integration
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -15,11 +17,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/hoba-soft/hoba-light/internal/hobalight"
+	hobalight "github.com/hoba-soft/hoba-light/internal/agent"
+	"github.com/hoba-soft/hoba-light/internal/config"
 	"gopkg.in/yaml.v3"
 )
 
 type Config = hobalight.Config
+type Source = config.Source
 type Session = hobalight.Session
 type Reference = hobalight.Reference
 type File = hobalight.File
@@ -31,6 +35,7 @@ type cliTest struct {
 }
 
 var testBinary string
+var storageBinary string
 
 func TestMain(m *testing.M) {
 	dir, err := os.MkdirTemp("", "hobalight-test-binary-")
@@ -38,7 +43,7 @@ func TestMain(m *testing.M) {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
-	testBinary = filepath.Join(dir, "hobalight")
+	testBinary = filepath.Join(dir, "hobalight-agent")
 	if runtime.GOOS == "windows" {
 		testBinary += ".exe"
 	}
@@ -53,13 +58,24 @@ func TestMain(m *testing.M) {
 			os.Exit(1)
 		}
 	}
-	buildArgs = append(buildArgs, "-o", testBinary, "../../cmd/hobalight")
+	buildArgs = append(buildArgs, "-o", testBinary, "../../cmd/hobalight-agent")
 	cmd := exec.CommandContext(ctx, "go", buildArgs...)
 	output, err := cmd.CombinedOutput()
 	cancel()
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "build test binary: %v\n%s", err, output)
 		os.RemoveAll(dir)
+		os.Exit(1)
+	}
+	storageBinary = filepath.Join(dir, "hobalight-storage")
+	if runtime.GOOS == "windows" {
+		storageBinary += ".exe"
+	}
+	storageArgs := append([]string(nil), buildArgs...)
+	storageArgs[len(storageArgs)-2] = storageBinary
+	storageArgs[len(storageArgs)-1] = "../../cmd/hobalight-storage"
+	if output, err := exec.Command("go", storageArgs...).CombinedOutput(); err != nil {
+		fmt.Fprintf(os.Stderr, "build storage: %v\n%s", err, output)
 		os.Exit(1)
 	}
 	code := m.Run()
@@ -136,6 +152,28 @@ func (c *cliTest) commandInput(env map[string]string, input string, args ...stri
 	if binary == "" {
 		binary = testBinary
 	}
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+		if arg == "--config" || arg == "--exclude" || arg == "--comment" || arg == "-c" {
+			i++
+			continue
+		}
+		if strings.HasPrefix(arg, "-") {
+			continue
+		}
+		if arg == "delete" || arg == "verify" || arg == "gc" || arg == "info" {
+			binary = storageBinary
+		}
+		break
+	}
+	storageForCommand := storageBinary
+	if c.binary != "" {
+		storageForCommand = filepath.Join(filepath.Dir(c.binary), filepath.Base(storageBinary))
+		if _, e := os.Stat(storageForCommand); os.IsNotExist(e) {
+			writeFile(c.t, storageForCommand, readFile(c.t, storageBinary))
+			must(c.t, os.Chmod(storageForCommand, 0700))
+		}
+	}
 	cmd := exec.CommandContext(ctx, binary, args...)
 	cmd.Dir = c.root
 	cmd.Stdin = strings.NewReader(input)
@@ -144,7 +182,7 @@ func (c *cliTest) commandInput(env map[string]string, input string, args ...stri
 			cmd.Env = append(cmd.Env, entry)
 		}
 	}
-	cmd.Env = append(cmd.Env, "TZ=UTC", "HOBALIGHT_STORAGE="+c.storage, "HOME="+filepath.Join(c.root, "home"), "USERPROFILE="+filepath.Join(c.root, "home"))
+	cmd.Env = append(cmd.Env, "TZ=UTC", "HOBALIGHT_STORAGE="+c.storage, "HOBALIGHT_STORAGE_BINARY="+storageForCommand, "HOME="+filepath.Join(c.root, "home"), "USERPROFILE="+filepath.Join(c.root, "home"))
 	for k, v := range env {
 		cmd.Env = append(cmd.Env, k+"="+v)
 	}
@@ -186,15 +224,26 @@ func (c *cliTest) failsCode(code int, want string, args ...string) {
 
 func (c *cliTest) refs() []Reference {
 	c.t.Helper()
-	entries, err := os.ReadDir(filepath.Join(c.storage, "sessions"))
-	must(c.t, err)
 	var refs []Reference
-	for _, e := range entries {
-		if strings.HasSuffix(e.Name(), ".yaml") {
-			var ref Reference
-			decodeFile(c.t, filepath.Join(c.storage, "sessions", e.Name()), &ref)
-			refs = append(refs, ref)
+	objects, err := filepath.Glob(filepath.Join(c.storage, "objects", "*", "*S"))
+	must(c.t, err)
+	for _, name := range objects {
+		id := filepath.Base(name)
+		var cached Reference
+		if data, err := os.ReadFile(filepath.Join(c.cacheDir(), id+".yaml")); err == nil && yaml.Unmarshal(data, &cached) == nil && cached.Session == id {
+			refs = append(refs, cached)
+			continue
 		}
+		session := c.session(id)
+		var listing []hobalight.ReferenceFile
+		for _, fid := range session.Files {
+			var file File
+			decodeFile(c.t, c.object(fid), &file)
+			rel, err := session.SessionPath(file.Path)
+			must(c.t, err)
+			listing = append(listing, hobalight.ReferenceFile{ID: fid, Path: filepath.ToSlash(rel), Size: file.Size, Failed: file.Error != ""})
+		}
+		refs = append(refs, Reference{Session: id, Started: session.Started, Directory: session.Directory, Comment: session.Comment, Status: session.CompletionStatus(), Format: 1, Files: &listing})
 	}
 	// Filenames have second precision; use full timestamps to identify the latest session.
 	sort.Slice(refs, func(i, j int) bool {
@@ -281,4 +330,9 @@ func cliLocalSessionStart(t *testing.T, value string) string {
 	at, err := time.ParseInLocation("2006-01-02T15:04:05", value, cliTimeZone())
 	must(t, err)
 	return at.UTC().Format(time.RFC3339Nano)
+}
+
+func (c *cliTest) cacheDir() string {
+	sum := sha256.Sum256([]byte(c.storage))
+	return filepath.Join(c.root, "home", ".hobalight", "agent", "sessions", hex.EncodeToString(sum[:]))
 }

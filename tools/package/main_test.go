@@ -158,16 +158,22 @@ func TestVersionScriptKeepsCommitCountAndSeparateMajor(t *testing.T) {
 		out := filepath.Join(t.TempDir(), "output")
 		cmd := exec.Command("bash", script)
 		cmd.Dir = repo
-		cmd.Env = append(os.Environ(), "VERSION_MAJOR="+major, "GITHUB_REF=refs/heads/main", "GITHUB_EVENT_NAME=push", "GITHUB_SHA="+sha, "BEFORE_SHA=0000000000000000000000000000000000000000", "GITHUB_OUTPUT="+out)
+		cmd.Env = append(os.Environ(), "VERSION_MAJOR="+major, "GITHUB_REF=refs/heads/main", "GITHUB_EVENT_NAME=workflow_dispatch", "GITHUB_SHA="+sha, "BEFORE_SHA=0000000000000000000000000000000000000000", "GITHUB_OUTPUT="+out)
 		data, err := cmd.CombinedOutput()
 		if err != nil {
 			t.Fatalf("version script: %v %s", err, data)
 		}
 		contents, err := os.ReadFile(out)
 		must(t, err)
-		if !strings.Contains(string(contents), "version="+major+".2.0") || git("rev-parse", "v"+major+".2.0") != sha {
+		if !strings.Contains(string(contents), "version="+major+".2.0") || !strings.Contains(string(contents), "commit="+sha) {
 			t.Fatal(string(contents))
 		}
+	}
+	if tags := git("tag", "--list"); tags != "" {
+		t.Fatalf("version calculation created tags: %s", tags)
+	}
+	if tags := git("ls-remote", "--tags", "origin"); tags != "" {
+		t.Fatalf("version calculation pushed tags: %s", tags)
 	}
 }
 func must(t *testing.T, err error) {
