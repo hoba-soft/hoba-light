@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/hoba-soft/hoba-light/internal/model"
 	"gopkg.in/yaml.v3"
 )
 
@@ -16,16 +17,16 @@ func TestIntegrationConfiguration(t *testing.T) {
 	writeFile(t, filepath.Join(c.source, "one"), []byte("one"))
 	writeFile(t, filepath.Join(other, "two"), []byte("two"))
 	config := filepath.Join(c.root, "custom.conf")
-	yamlFile(t, config, Config{Storage: filepath.Join(c.root, "ignored-storage"), Directories: []string{c.source, other}})
+	yamlFile(t, config, Config{Storage: filepath.Join(c.root, "ignored-storage"), Directories: []Source{{Path: c.source}, {Path: other}}})
 	c.ok("--config", config, "backup")
-	if len(c.refs()) != 2 {
-		t.Fatal("expected one session per configured directory")
+	if len(c.refs()) != 1 {
+		t.Fatal("expected one session for all configured sources")
 	}
 	if _, err := os.Stat(filepath.Join(c.root, "ignored-storage")); !os.IsNotExist(err) {
 		t.Fatal("environment did not override storage")
 	}
 	c.ok("--config", config, "backup", other)
-	if len(c.refs()) != 3 {
+	if len(c.refs()) != 2 {
 		t.Fatal("explicit source did not override configured sources")
 	}
 	list, err := yaml.Marshal([]string{c.source})
@@ -34,12 +35,12 @@ func TestIntegrationConfiguration(t *testing.T) {
 	if err != nil {
 		t.Fatalf("%v %s", err, out)
 	}
-	if len(c.refs()) != 4 {
+	if len(c.refs()) != 3 {
 		t.Fatal("environment list did not override configured list")
 	}
-	yamlFile(t, filepath.Join(c.root, "hobalight.conf"), Config{Directories: []string{other}})
+	yamlFile(t, filepath.Join(c.root, "hobalight.conf"), Config{Directories: []Source{{Path: other}}})
 	c.ok("--config", filepath.Join(c.root, "hobalight.conf"), "backup")
-	if len(c.refs()) != 5 {
+	if len(c.refs()) != 4 {
 		t.Fatal("explicit config was not loaded")
 	}
 }
@@ -127,7 +128,7 @@ func TestIntegrationConfigBesideExecutable(t *testing.T) {
 	c.binary = filepath.Join(c.root, "bin", filepath.Base(testBinary))
 	writeFile(t, c.binary, readFile(t, testBinary))
 	must(t, os.Chmod(c.binary, 0700))
-	yamlFile(t, filepath.Join(filepath.Dir(c.binary), "hobalight.conf"), Config{Directories: []string{c.source}})
+	yamlFile(t, filepath.Join(filepath.Dir(c.binary), "hobalight.conf"), Config{Directories: []Source{{Path: c.source}}})
 	// A config in the working directory must not override the adjacent config.
 	writeFile(t, filepath.Join(c.root, "hobalight.conf"), []byte("invalid: ["))
 	writeFile(t, filepath.Join(c.source, "file"), []byte("data"))
@@ -139,7 +140,7 @@ func TestIntegrationConfigBesideExecutable(t *testing.T) {
 		t.Fatalf("adjacent config not used: %+v", refs)
 	}
 	// Both flag and environment config paths resolve from the working directory.
-	yamlFile(t, filepath.Join(c.root, "override.conf"), Config{Directories: []string{c.source}})
+	yamlFile(t, filepath.Join(c.root, "override.conf"), Config{Directories: []Source{{Path: c.source}}})
 	// A file beside the executable must not shadow the working-directory file.
 	writeFile(t, filepath.Join(filepath.Dir(c.binary), "override.conf"), []byte("invalid: ["))
 	c.ok("--config", "override.conf", "backup")
@@ -162,7 +163,7 @@ func TestIntegrationConfigFlagOverridesEnvironment(t *testing.T) {
 			c := newCLI(t)
 			writeFile(t, filepath.Join(c.source, "file"), []byte("data"))
 			config := filepath.Join(c.root, "custom config.conf")
-			yamlFile(t, config, Config{Directories: []string{c.source}})
+			yamlFile(t, config, Config{Directories: []Source{{Path: c.source}}})
 			envConfig := filepath.Join(c.root, "environment.conf")
 			writeFile(t, envConfig, []byte("invalid: ["))
 			args := []string{"--config", "custom config.conf", "backup"}
@@ -188,7 +189,7 @@ func TestIntegrationRelativePathsAndCLIOverrides(t *testing.T) {
 	must(t, os.Chmod(c.binary, 0700))
 	source := filepath.Join(c.root, "bin", "source")
 	writeFile(t, filepath.Join(source, "file"), []byte("configured"))
-	yamlFile(t, filepath.Join(c.root, "bin", "hobalight.conf"), Config{Storage: "store", Directories: []string{"source"}})
+	yamlFile(t, filepath.Join(c.root, "bin", "hobalight.conf"), Config{Storage: "store", Directories: []Source{{Path: "source"}}})
 	c.storage = filepath.Join(c.root, "bin", "store")
 	out, err := c.command(map[string]string{"HOBALIGHT_STORAGE": "store"}, "backup")
 	if err != nil {
@@ -234,23 +235,23 @@ func TestIntegrationExcludesAcrossSources(t *testing.T) {
 		}
 	}
 	config := filepath.Join(c.root, "exclude.conf")
-	yamlFile(t, config, Config{Directories: []string{c.source, other}, Exclude: []string{"*.log", "cache/", "/root-only/"}})
+	yamlFile(t, config, Config{Directories: []Source{{Path: c.source}, {Path: other}}, Exclude: []string{"*.log", "cache/", "/root-only/"}})
 	c.ok("--config", config, "backup")
 	refs := c.refs()
-	if len(refs) != 2 {
-		t.Fatalf("expected two sessions: %+v", refs)
+	if len(refs) != 1 {
+		t.Fatalf("expected one session: %+v", refs)
 	}
-	for i, ref := range refs {
-		destination := filepath.Join(c.root, "restore", string(rune('a'+i)))
-		c.ok("restore-to", ref.Session, ".", destination)
-		assertTree(t, destination, map[string][]byte{
-			"keep.txt":                  []byte("keep.txt"),
-			"nested/keep.txt":           []byte("nested/keep.txt"),
-			"nested/root-only/keep.txt": []byte("nested/root-only/keep.txt"),
-		})
+	destination := filepath.Join(c.root, "restore")
+	c.ok("restore-to", refs[0].Session, ".", destination)
+	expected := make(map[string][]byte)
+	for _, source := range []string{c.source, other} {
+		for _, name := range []string{"keep.txt", "nested/keep.txt", "nested/root-only/keep.txt"} {
+			expected[combinedFilePath(t, source, name)] = []byte(name)
+		}
 	}
-	// The same rules apply when the source is supplied explicitly and with --force.
-	c.ok("--config", config, "backup", "--force", c.source)
+	assertTree(t, destination, expected)
+	// The same rules apply when the source is supplied explicitly.
+	c.ok("--config", config, "backup", c.source)
 	if len(c.session(latestRef(c.refs()).Session).Files) != 3 {
 		t.Fatal("explicit source ignored excludes")
 	}
@@ -261,7 +262,7 @@ func TestIntegrationExcludesAcrossSources(t *testing.T) {
 func TestIntegrationHomeConfigAndMissingExplicitConfig(t *testing.T) {
 	c := newCLI(t)
 	config := filepath.Join(c.root, "home", ".hobalight", "hobalight.conf")
-	yamlFile(t, config, Config{Directories: []string{c.source}})
+	yamlFile(t, config, Config{Directories: []Source{{Path: c.source}}})
 	original := readFile(t, config)
 	writeFile(t, filepath.Join(c.source, "file"), []byte("home config"))
 	c.ok("backup")
@@ -343,7 +344,7 @@ func TestIntegrationSourcesRelativeToExternalConfig(t *testing.T) {
 	must(t, err)
 	c.source, err = filepath.EvalSymlinks(c.source)
 	must(t, err)
-	yamlFile(t, config, Config{Directories: []string{"documents"}})
+	yamlFile(t, config, Config{Directories: []Source{{Path: "documents"}}})
 	c.ok("--config", filepath.Join("settings", "custom.conf"), "backup")
 	assertSameDirectory(t, latestRef(c.refs()).Directory, source)
 	out, err := c.command(map[string]string{
@@ -395,7 +396,7 @@ func TestLongOptionsOnly(t *testing.T) {
 			t.Fatalf("accepted %v: %s", args, out)
 		}
 	}
-	requireOutput(t, c.ok("--help"), "--config", "--version", "--force", "--verbose")
+	requireOutput(t, c.ok("--help"), "--config", "--version", "backup", "restore")
 	c.ok("--version")
 }
 
@@ -412,4 +413,60 @@ func assertSameDirectory(t *testing.T, got, want string) {
 	if !os.SameFile(actual, expected) {
 		t.Fatalf("session directory %q differs from %q", got, want)
 	}
+}
+
+func TestSourceSpecificExcludes(t *testing.T) {
+	c := newCLI(t)
+	for _, source := range []string{"projects", "documents"} {
+		for _, name := range []string{"keep.txt", "debug.log", "build/artifact", "nested/build/keep.txt"} {
+			writeFile(t, filepath.Join(c.root, source, filepath.FromSlash(name)), []byte(name))
+		}
+	}
+	config := filepath.Join(c.root, "sources.conf")
+	writeFile(t, config, []byte(`directories:
+  - path: projects
+    exclude: ['/build/']
+  - documents
+exclude: ['*.log']
+`))
+	c.ok("--config", config, "backup")
+	refs := c.refs()
+	if len(refs) != 1 {
+		t.Fatalf("expected one session, got %d", len(refs))
+	}
+	destination := filepath.Join(c.root, "restore")
+	c.ok("restore-to", refs[0].Session, ".", destination)
+	want := make(map[string][]byte)
+	for _, name := range []string{"projects", "documents"} {
+		for _, file := range []string{"keep.txt", "nested/build/keep.txt"} {
+			want[combinedFilePath(t, filepath.Join(c.root, name), file)] = []byte(file)
+		}
+	}
+	want[combinedFilePath(t, filepath.Join(c.root, "documents"), "build/artifact")] = []byte("build/artifact")
+	assertTree(t, destination, want)
+
+	// An explicit path retains local exclusions even when the global list is cleared.
+	out := c.ok("--config", config, "--exclude=", "backup", "./projects")
+	requireOutput(t, out, "3 processed")
+	ref := latestRef(c.refs())
+	destination = filepath.Join(c.root, "explicit")
+	c.ok("restore-to", ref.Session, ".", destination)
+	assertTree(t, destination, map[string][]byte{
+		"keep.txt":              []byte("keep.txt"),
+		"debug.log":             []byte("debug.log"),
+		"nested/build/keep.txt": []byte("nested/build/keep.txt"),
+	})
+
+	out, err := c.command(map[string]string{
+		"HOBALIGHT_DIRECTORIES": "[{path: documents, exclude: ['/build/']}]",
+	}, "--config", config, "backup")
+	must(t, err)
+	requireOutput(t, out, "2 processed")
+}
+
+func combinedFilePath(t *testing.T, source, relative string) string {
+	t.Helper()
+	name, err := model.TreePath(filepath.ToSlash(filepath.Join(source, filepath.FromSlash(relative))))
+	must(t, err)
+	return name
 }

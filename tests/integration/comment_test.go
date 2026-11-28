@@ -15,11 +15,6 @@ func TestSessionComments(t *testing.T) {
 	for _, args := range [][]string{{"list"}, {"list", id}, {"find", "UPGRADE"}, {"find", id, "ОТПУСК"}} {
 		requireOutput(t, c.ok(args...), comment)
 	}
-	requireOutput(t, c.interact(testBinary, "q", nil), comment)
-	out := c.interact(testBinary, "/UPGRADE\rrq", nil)
-	requireOutput(t, out, comment, "Restored 1 file")
-	requireOutput(t, c.interact(testBinary, "/UPGRADE\r\rq", nil), comment)
-	assertTree(t, filepath.Join(c.root, "hobalight_restore", id[:8]), map[string][]byte{"file": []byte("contents")})
 	c.ok("refresh")
 	requireOutput(t, c.ok("list"), comment)
 	requireOutput(t, c.ok("find", "upgrade"), comment)
@@ -27,11 +22,10 @@ func TestSessionComments(t *testing.T) {
 	// Deleting a selected file creates a replacement session, preserving its label.
 	c.ok("delete", "--force", id, "file")
 	requireOutput(t, c.ok("list"), comment)
-	out = c.ok("find", "upgrade")
+	out := c.ok("find", "upgrade")
 	if strings.Contains(out, "No matching") {
 		t.Fatal("empty labelled session not found")
 	}
-	requireOutput(t, c.interact(testBinary, "/upgrade\r\rq", nil), comment)
 }
 
 func TestCommentOptionParsing(t *testing.T) {

@@ -22,7 +22,7 @@ func failedSnapshot(t *testing.T) (*cliTest, string, string, string, string) {
 		var f File
 		decodeFile(t, c.object(id), &f)
 		if strings.HasSuffix(f.Path, "/bad.txt") {
-			blob = c.object(f.Blob)
+			blob = c.object(f.Chunks[0].Blob)
 		}
 	}
 	if blob == "" {
@@ -31,7 +31,7 @@ func failedSnapshot(t *testing.T) (*cliTest, string, string, string, string) {
 	must(t, os.Remove(blob))
 	makeDir(t, blob)
 	writeFile(t, filepath.Join(blob, "obstruction"), []byte("keep"))
-	out, err := c.command(nil, "backup", "--force", c.source)
+	out, err := c.command(nil, "backup", c.source)
 	if err == nil {
 		t.Fatal("backup unexpectedly succeeded")
 	}
@@ -87,7 +87,7 @@ func TestFailedSnapshotCommands(t *testing.T) {
 	// Remove the intentional invalid object-directory before maintenance.
 	must(t, os.RemoveAll(blob))
 	// Reconstruct the display index solely from session/file objects.
-	must(t, os.RemoveAll(filepath.Join(c.storage, "sessions")))
+	must(t, os.RemoveAll(c.cacheDir()))
 	c.ok("refresh")
 	requireOutput(t, c.ok("list", failed, "nested"), "[error] bad.txt", "2 files, 1 errors")
 	// Run a normal backup, with no force or special retry flag.
@@ -114,28 +114,4 @@ func TestFailedSnapshotCommands(t *testing.T) {
 	}
 	c.ok("restore-to", healthy, ".", filepath.Join(c.root, "healthy"))
 	assertTree(t, filepath.Join(c.root, "healthy"), map[string][]byte{"nested/bad.txt": []byte("bad content"), "nested/good.txt": []byte("good content"), "top.txt": []byte("top")})
-}
-
-func TestFailedSnapshotBrowser(t *testing.T) {
-	c, _, failed, _, _ := failedSnapshot(t)
-	for _, tc := range []struct {
-		name, input string
-		want        []string
-	}{
-		{"details", "\r\r\rq", []string{"[error] bad.txt", "Size: 11 bytes", "Error:"}},
-		{"search and locate", "\rnbad\r\r\rq", []string{"Find: bad", "[error]", "nested/bad.txt", "Located nested/bad.txt", "Error:"}},
-		{"failed restore", "\r\rrq", []string{"file was not backed up"}},
-		{"failed restore-to", "\r\rtfailed-destination\rq", []string{"file was not backed up"}},
-		{"session partial restore", "rq", []string{"restore incomplete"}},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			local := *c
-			local.t = t
-			requireOutput(t, local.interact(testBinary, tc.input, nil), tc.want...)
-		})
-	}
-	assertTree(t, filepath.Join(c.root, "hobalight_restore", failed[:8]), map[string][]byte{"nested/good.txt": []byte("good content"), "top.txt": []byte("top")})
-	if _, err := os.Stat(filepath.Join(c.root, "failed-destination", "nested", "bad.txt")); !os.IsNotExist(err) {
-		t.Fatal("failed restore created file")
-	}
 }

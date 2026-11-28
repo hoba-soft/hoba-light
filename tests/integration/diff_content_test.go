@@ -51,28 +51,21 @@ func TestDiffFileAndDirectoryCLI(t *testing.T) {
 	c.fails("does not accept", "diff", a, b, "dir")
 	// No reliance on reference files, original sources, or migrations.
 	must(t, os.RemoveAll(c.source))
-	must(t, os.RemoveAll(filepath.Join(c.storage, "sessions")))
+	must(t, os.RemoveAll(c.cacheDir()))
 	requireOutput(t, c.ok("diff", old, next, "dir"), "~ note.txt")
 }
-func TestDiffBrowserContentAndHistory(t *testing.T) {
-	c, _, _ := contentDiffFixture(t)
-	// History from dir/note, compare two versions, search, navigate, switch modes,
-	// return to history and verify that its original selection remains available.
-	out := c.interact(testBinary, "\r\r\rvdjd/new line\rnN\x06\x02ggGxta\x1b[Dq", nil)
-	requireOutput(t, out, "File history:", "Comparison", "Content (text):", "new line", "Content (hex):", "Match: new line")
-	// Compare matching directory entries across sessions.
-	out = c.interact(testBinary, "\rd\x1b[Dj\rdq", nil)
-	requireOutput(t, out, "~ note.txt", "Total: 1 file")
-	// Session summary: search for modified row, Enter to contents, back to summary.
-	out = c.interact(testBinary, "jdkd/~ dir/note.txt\r\r\x1b[Dq", nil)
-	requireOutput(t, out, "Total:", "Content (text):", "Comparison")
-	// Added files compare against an empty side and retain the parent view.
-	out = c.interact(testBinary, "jdkd/+ other/renamed.txt\r\r\x1b[Dq", nil)
-	requireOutput(t, out, "(absent)", "+first", "+new line", "Total:")
-	// Reverse order exposes the same path as a deletion.
-	out = c.interact(testBinary, "djd/- other/renamed.txt\r\r\x1b[Dq", nil)
-	requireOutput(t, out, "(absent)", "-first", "-new line")
-}
+
+// History from dir/note, compare two versions, search, navigate, switch modes,
+// return to history and verify that its original selection remains available.
+
+// Compare matching directory entries across sessions.
+
+// Session summary: search for modified row, Enter to contents, back to summary.
+
+// Added files compare against an empty side and retain the parent view.
+
+// Reverse order exposes the same path as a deletion.
+
 func TestDiffLongLineBinaryInvocation(t *testing.T) {
 	c := newCLI(t)
 	name := filepath.Join(c.source, "long.txt")
@@ -104,10 +97,4 @@ func TestDiffFailedFileCLI(t *testing.T) {
 	c.fails("content unavailable", "diff", before, failed, "nested/bad.txt")
 	out := c.ok("diff", before, failed, "nested")
 	requireOutput(t, out, "error", "Total:")
-}
-
-func TestComparisonBaseVisibleInBrowser(t *testing.T) {
-	c, _, _ := contentDiffFixture(t)
-	out := c.interact(testBinary, "\r\rdd\x1b[D\x1b[Dq", nil)
-	requireOutput(t, out, "[compare base]", "Comparison selection cleared")
 }

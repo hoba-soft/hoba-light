@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-func TestParallelBackupDuplicateContentForceAndReuse(t *testing.T) {
+func TestParallelBackupDuplicateContentAndReuse(t *testing.T) {
 	c := newCLI(t)
 	tree := map[string][]byte{}
 	for i := 0; i < 40; i++ {
@@ -17,11 +17,8 @@ func TestParallelBackupDuplicateContentForceAndReuse(t *testing.T) {
 		writeFile(t, filepath.Join(c.source, filepath.FromSlash(name)), tree[name])
 	}
 	var previous []string
-	for _, force := range []bool{false, false, true} {
+	for range 3 {
 		args := []string{"backup", c.source}
-		if force {
-			args = append(args, "--force")
-		}
 		output, err := c.command(map[string]string{"HOBALIGHT_WORKERS": "8"}, args...)
 		if err != nil {
 			t.Fatalf("%v %s", err, output)
@@ -51,7 +48,7 @@ func TestIntegrationBackupShowsSourceAndFile(t *testing.T) {
 	writeFile(t, filepath.Join(c.source, "one.txt"), []byte("one"))
 	writeFile(t, filepath.Join(other, "two.txt"), []byte("two"))
 	config := filepath.Join(c.root, "progress.conf")
-	yamlFile(t, config, Config{Directories: []string{c.source, other}, Workers: 2})
+	yamlFile(t, config, Config{Directories: []Source{{Path: c.source}, {Path: other}}, Workers: 2})
 	out := c.ok("--config", config, "backup")
 	if !strings.Contains(out, "\n\nBacking up: "+filepath.ToSlash(other)) {
 		t.Fatal("missing blank line between sources: " + out)
@@ -62,7 +59,7 @@ func TestIntegrationBackupShowsSourceAndFile(t *testing.T) {
 		}
 	}
 	for _, want := range []string{"one.txt", "two.txt"} {
-		if !regexp.MustCompile(`Progress: 0/1 \(0%\)  0 B added \[\d{2}:\d{2}:\d{2}\]  `+regexp.QuoteMeta(want)).MatchString(out) || !regexp.MustCompile(`Progress: 1/1 \(100%\)  [^\r\n]+ added \[\d{2}:\d{2}:\d{2}\]\r?\n`).MatchString(out) {
+		if !regexp.MustCompile(`Progress: 0/1 \(0% of files found, scanning\)  0 B added \[\d{2}:\d{2}:\d{2}\]  `+regexp.QuoteMeta(want)).MatchString(out) || !regexp.MustCompile(`Progress: 1/1 \(100%\)  [^\r\n]+ added \[\d{2}:\d{2}:\d{2}\]\r?\n`).MatchString(out) {
 			t.Fatal(out)
 		}
 	}

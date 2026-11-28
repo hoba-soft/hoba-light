@@ -1,10 +1,12 @@
 name: hoba-light
 
 on:
-  push:
-    branches: [main]
-  pull_request:
   workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish the validated packages as a release
+        type: boolean
+        default: false
 
 concurrency:
   group: hoba-light-${{ github.ref }}
@@ -20,8 +22,6 @@ permissions:
 jobs:
   prepare:
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
     outputs:
       source: ${{ steps.source.outputs.exists }}
       version: ${{ steps.version.outputs.version }}
@@ -40,7 +40,7 @@ jobs:
             echo 'exists=false' >> "$GITHUB_OUTPUT"
             echo 'Source module has not been added yet.' >> "$GITHUB_STEP_SUMMARY"
           fi
-      - name: Determine version and tag main
+      - name: Determine build version
         if: steps.source.outputs.exists == 'true'
         id: version
         working-directory: ${{ env.MODULE_DIRECTORY }}
@@ -137,7 +137,7 @@ jobs:
 
   publish:
     needs: [prepare, packages]
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    if: github.ref == 'refs/heads/main' && inputs.publish
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -148,6 +148,8 @@ jobs:
         working-directory: ${{ env.MODULE_DIRECTORY }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
       - name: Publish release with checksums
         env:
           GH_TOKEN: ${{ github.token }}

@@ -12,7 +12,7 @@ func TestRefreshRecreatesSessionDirectory(t *testing.T) {
 	writeFile(t, filepath.Join(c.source, "nested", "file.txt"), []byte("hello"))
 	c.ok("backup", c.source)
 	refs := c.refs()
-	must(t, os.RemoveAll(filepath.Join(c.storage, "sessions")))
+	must(t, os.RemoveAll(c.cacheDir()))
 	out := c.ok("refresh")
 	if !strings.Contains(out, "1 refreshed, 0 unchanged, 0 failed") {
 		t.Fatal(out)
@@ -30,11 +30,11 @@ func TestRefreshRecreatesSessionDirectory(t *testing.T) {
 	c.fails("usage: refresh", "refresh", "extra")
 }
 
-func TestRefreshRequiresExistingStore(t *testing.T) {
+func TestRefreshEmptyStorage(t *testing.T) {
 	c := newCLI(t)
 	must(t, os.RemoveAll(c.storage))
-	c.fails("not available", "refresh")
-	if _, err := os.Stat(c.storage); !os.IsNotExist(err) {
-		t.Fatal("refresh initialized storage")
+	requireOutput(t, c.ok("refresh"), "0 refreshed, 0 unchanged, 0 failed")
+	if _, err := os.Stat(filepath.Join(c.storage, "sessions")); !os.IsNotExist(err) {
+		t.Fatal("storage created session cache")
 	}
 }

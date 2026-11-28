@@ -71,7 +71,7 @@ func TestIntegrationRestoreContinuesAfterDamagedFile(t *testing.T) {
 	id := c.refs()[0].Session
 	var f File
 	decodeFile(t, c.object(c.session(id).Files[0]), &f)
-	must(t, os.Remove(c.object(f.Blob)))
+	must(t, os.Remove(c.object(f.Chunks[0].Blob)))
 	dest := filepath.Join(c.root, "restore")
 	c.fails("restore incomplete: 1 files failed", "restore-to", id[:8], ".", dest)
 	assertTree(t, dest, map[string][]byte{"b": []byte("intact")})
@@ -146,7 +146,7 @@ func TestRestoreFileHashWithoutSession(t *testing.T) {
 	session := c.refs()[0].Session
 	fileID := c.session(session).Files[0]
 	c.ok("delete", "--force", session)
-	c.ok("restore", fileID[:8])
+	c.ok("restore", fileID)
 	assertTree(t, filepath.Join(c.root, "hobalight_restore", fileID[:8]), map[string][]byte{"report.pdf": []byte("report")})
 	c.fails("does not accept a session path", "restore", fileID, "nested")
 	c.fails("usage: restore-to", "restore-to", fileID, "nested", "dest")

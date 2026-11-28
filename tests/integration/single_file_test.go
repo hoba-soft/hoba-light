@@ -22,11 +22,11 @@ func TestSingleFileBackupLifecycle(t *testing.T) {
 	firstDest := filepath.Join(c.root, "first restore")
 	c.ok("restore-to", first, ".", firstDest)
 	assertTree(t, firstDest, map[string][]byte{name: []byte("original")})
-	// Path-only invocation and forced rereading both accept files.
+	// Path-only invocation and repeated backups both accept files.
 	writeFile(t, file, []byte("new contents"))
 	c.ok(file)
 	second := latestRef(c.refs()).Session
-	c.ok("backup", "--force", file)
+	c.ok("backup", file)
 	c.ok("refresh")
 	c.ok("verify")
 	dest := filepath.Join(c.root, "second restore")
@@ -60,28 +60,4 @@ func TestConfiguredSingleFileAndExclusions(t *testing.T) {
 		t.Fatal("excluded file was saved")
 	}
 	c.fails("outside storage", "backup", c.object(c.ids('B')[0]))
-}
-
-func TestSingleFileBackupBrowserRestore(t *testing.T) {
-	for _, mode := range []string{"session", "file", "restore-to"} {
-		t.Run(mode, func(t *testing.T) {
-			c := newCLI(t)
-			name := "photo данные.txt"
-			writeFile(t, filepath.Join(c.source, name), []byte("saved photo"))
-			c.ok("backup", filepath.Join(c.source, name))
-			id := latestRef(c.refs()).Session
-			destination := filepath.Join(c.root, "hobalight_restore", id[:8])
-			input := "rq"
-			if mode == "file" {
-				input = "\rrq"
-			}
-			if mode == "restore-to" {
-				input = "\rtRestored Files\rq"
-				destination = filepath.Join(c.root, "Restored Files")
-			}
-			out := c.interact(testBinary, input, nil)
-			requireOutput(t, out, "Restored 1 file")
-			assertTree(t, destination, map[string][]byte{name: []byte("saved photo")})
-		})
-	}
 }

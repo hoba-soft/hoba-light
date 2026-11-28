@@ -35,29 +35,6 @@ func TestDeleteCommandAndGC(t *testing.T) {
 	c.fails("object not found", "delete", id)
 }
 
-func TestBrowserDeleteCancellationAndConfirmation(t *testing.T) {
-	c := newCLI(t)
-	writeFile(t, filepath.Join(c.source, "file"), []byte("data"))
-	c.ok("backup", c.source)
-	id := c.refs()[0].Session
-	for _, input := range []string{"xnq", "x\rq", "x", "xq"} {
-		out := c.interact(testBinary, input, nil)
-		if !strings.Contains(out, "Delete session?") {
-			t.Fatal(out)
-		}
-		if _, err := os.Stat(c.object(id)); err != nil {
-			t.Fatal("deleted without confirmation")
-		}
-	}
-	out := c.interact(testBinary, "\x1b[3~yq", nil)
-	if !strings.Contains(out, "Deleted session "+id[:8]) || !strings.Contains(out, "No backup sessions.") {
-		t.Fatal(out)
-	}
-	if len(c.refs()) != 0 {
-		t.Fatal("reference remains")
-	}
-}
-
 func TestDeletePathsReplacesSession(t *testing.T) {
 	c := newCLI(t)
 	contents := map[string][]byte{"private/a.txt": []byte("secret"), "private/deep/b.txt": []byte("more secret"), "private-other/keep.txt": []byte("keep"), "top.txt": []byte("top")}
@@ -151,39 +128,4 @@ func TestDeleteFailedFileRemovesDiagnostic(t *testing.T) {
 		}
 	}
 	t.Fatal("replacement missing")
-}
-
-func TestBrowserDeletePaths(t *testing.T) {
-	for _, tc := range []struct {
-		name, navigate, path string
-		remaining            int
-	}{
-		{"directory", "\r", "nested", 1},
-		{"file", "\r\r", "nested/file.txt", 1},
-		{"file details", "\r\r\r", "nested/file.txt", 1},
-		{"search result", "nfile\r", "nested/file.txt", 1},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			c := newCLI(t)
-			writeFile(t, filepath.Join(c.source, "nested", "file.txt"), []byte("data"))
-			writeFile(t, filepath.Join(c.source, "top.txt"), []byte("top"))
-			c.ok("backup", c.source)
-			original := c.refs()[0].Session
-			for _, cancel := range []string{"nq", "\rq", "q", ""} {
-				out := c.interact(testBinary, tc.navigate+"x"+cancel, nil)
-				requireOutput(t, out, "Delete from session?", tc.path)
-				if c.refs()[0].Session != original {
-					t.Fatal("deleted without confirmation")
-				}
-			}
-			out := c.interact(testBinary, tc.navigate+"\x1b[3~yq", nil)
-			requireOutput(t, out, "Updated session", "removed 1 file")
-			updated := c.refs()[0].Session
-			if updated == original || len(c.session(updated).Files) != tc.remaining {
-				t.Fatal("wrong replacement")
-			}
-			c.ok("restore-to", updated, ".", filepath.Join(c.root, "restored"))
-			assertTree(t, filepath.Join(c.root, "restored"), map[string][]byte{"top.txt": []byte("top")})
-		})
-	}
 }

@@ -14,7 +14,7 @@ func TestGCCommand(t *testing.T) {
 	session := latestRef(c.refs()).Session
 	orphan := strings.Repeat("e", 64) + "B"
 	writeFile(t, c.object(orphan), []byte("unused"))
-	must(t, os.RemoveAll(filepath.Join(c.storage, "sessions")))
+	must(t, os.RemoveAll(c.cacheDir()))
 	out := c.ok("gc")
 	if !strings.Contains(out, "3 retained (") || !strings.Contains(out, "1 moved to trash") {
 		t.Fatal(out)
