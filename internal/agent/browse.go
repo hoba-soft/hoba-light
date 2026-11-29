@@ -582,7 +582,9 @@ func (s *Agent) browse(parent context.Context, input *os.File, output *os.File) 
 			case row.version != nil:
 				hash = fmt.Sprintf("File %.8s", row.version.id)
 				if inSession {
-					label = ""
+					if row.file == "" {
+						label = ""
+					}
 				} else {
 					hash = fmt.Sprintf("Session %.8s  %s", row.version.ref.Session, hash)
 				}
@@ -922,10 +924,10 @@ func (s *Agent) browse(parent context.Context, input *os.File, output *os.File) 
 					switch {
 					case row.session != nil:
 						fmt.Fprint(output, "Loading session…\r\n")
-						var files []browseFile
+						var next *browsePage
 						var err error
 						if inputErr := browseWithSignals(ctx, inFD, original, func() {
-							files, err = s.browseFiles(*row.session)
+							next, err = s.browseSessionPage(*row.session, "")
 						}); inputErr != nil {
 							return inputErr
 						}
@@ -933,11 +935,22 @@ func (s *Agent) browse(parent context.Context, input *os.File, output *os.File) 
 							message = err.Error()
 							break
 						}
-						tree := newBrowseTree()
-						tree.add(files, false)
-						pages = append(pages, &browsePage{tree: tree, session: row.session})
+						pages = append(pages, next)
 					case row.directory != "":
-						pages = append(pages, &browsePage{title: row.directory, dir: row.directory, tree: page.tree})
+						if page.session != nil && page.tree == nil {
+							var next *browsePage
+							var err error
+							if inputErr := browseWithSignals(ctx, inFD, original, func() { next, err = s.browseSessionPage(*page.session, row.directory) }); inputErr != nil {
+								return inputErr
+							}
+							if err != nil {
+								message = err.Error()
+							} else {
+								pages = append(pages, next)
+							}
+						} else {
+							pages = append(pages, &browsePage{title: row.directory, dir: row.directory, tree: page.tree, session: page.session})
+						}
 					case row.file != "" && version == nil:
 						pages = append(pages, &browsePage{title: row.file + " — versions", file: row.file, tree: page.tree})
 					}
@@ -1008,7 +1021,7 @@ func (s *Agent) browse(parent context.Context, input *os.File, output *os.File) 
 // as signals because the keyboard reader is waiting for its next request.
 func browseWithSignals(ctx context.Context, fd int, original *term.State, work func()) error {
 	if original != nil {
-		if err := term.Restore(fd, original); err != nil {
+		if err := browseSignalMode(fd, original); err != nil {
 			return err
 		}
 	}

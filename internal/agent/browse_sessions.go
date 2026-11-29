@@ -64,9 +64,14 @@ func (s *Agent) browseReferences(onSkipped func(error), onSession ...func(Refere
 		if !validID(id, 'S') {
 			return nil, errors.New("invalid session ID from storage")
 		}
-		ref, ok := s.browseCachedHeader(id)
-		if !ok || len(onSession) != 0 {
-			session, err := s.scanDiffSession(ctx, id, func(string) error { return nil })
+		ref, session, headerOK := s.browseSessionHeader(id)
+		ok := headerOK
+		if !ok {
+			ref, ok = s.browseCachedHeader(id)
+		}
+		if !ok || (len(onSession) != 0 && !headerOK) {
+			var err error
+			session, err = s.scanDiffSession(ctx, id, func(string) error { return nil })
 			if err != nil {
 				if ctxErr := ctx.Err(); ctxErr != nil {
 					return nil, ctxErr
@@ -80,9 +85,10 @@ func (s *Agent) browseReferences(onSkipped func(error), onSession ...func(Refere
 				continue
 			}
 			ref = Reference{Session: id, Directory: session.Directory, Started: session.Started, Status: session.CompletionStatus(), Comment: session.Comment}
-			for _, visit := range onSession {
-				visit(ref, session)
-			}
+			s.saveBrowseHeader(ref, session)
+		}
+		for _, visit := range onSession {
+			visit(ref, session)
 		}
 		refs = append(refs, ref)
 	}
