@@ -11,6 +11,7 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/hoba-soft/hoba-light/internal/atomicfile"
@@ -334,7 +335,11 @@ func publishRestoredFile(ctx context.Context, input io.Reader, target string, si
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	return atomicfile.PublishNew(stage.Name(), target)
+	err = atomicfile.PublishNew(stage.Name(), target)
+	if errors.Is(err, syscall.ENOTSUP) {
+		return copyRestoredFile(ctx, stage.Name(), target, size, modified)
+	}
+	return err
 }
 
 func safeParents(root, dir string) error {

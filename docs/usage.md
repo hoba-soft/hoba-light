@@ -176,6 +176,12 @@ objects. Old `blob` metadata remains readable; no migration is needed. Restore,
 view and diff read the saved references regardless of the current setting.
 Use the updated agent and storage together; older binaries cannot read `chunks`.
 
+Browse keeps a local directory index alongside the session cache. The first
+opening of an older session builds this index; later openings read only the
+requested directory. Missing or invalid directory pages are rebuilt. An
+unwritable cache falls back to browsing the stored metadata. Combined history,
+search and comparison can still scan multiple sessions.
+
 ## Find and restore
 
 ```sh
@@ -193,6 +199,10 @@ use paths relative to their source and combined sessions use the roots shown
 above.
 The default restore folder is `./hobalight_restore/<short-hash>/`.
 Different existing files are not overwritten.
+On filesystems without exclusive rename support (such as exFAT on macOS),
+restore copies into an exclusively created destination. Errors and cancellation
+remove incomplete output, but a process crash can leave a partial file.
+Remove that partial file before retrying.
 
 Use `hobalight view <file-hash>` to print saved content and
 `hobalight diff <old-session> <new-session>` to compare backups.
