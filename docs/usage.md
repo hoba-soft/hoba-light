@@ -32,6 +32,40 @@ a file and select a version. Press Enter to preview it, `r` to restore it,
 or `o` to restore it and open it in the default application.
 The preview loads data as you scroll. Binary files open in hex. Press `x`
 for hex or `t` for text.
+To compare sessions, press `d` on the base session, then `d` on a second
+session. Pressing `d` on the base again clears the selection. The comparison
+tree shows changed paths: `+` added, `-` removed, `~` modified (including
+metadata). Directory markers summarize changes below them; unchanged files
+are omitted. Enter opens directories or a file diff. In a file, use `1` for
+before, `2` for after, `d` for diff, and `t`/`x` for text/hex. An absent side
+is shown explicitly. Restore with `r`, or restore and open with `o`: in the
+tree this uses the after version (before for removed files); in a content
+preview it uses the displayed version. The footer names the restored side.
+Left goes back. Comparisons follow the same path matching rules as `diff`.
+In the combined file tree, open a file's version list and press `d` on a base
+version, then `d` on another version to compare them. The same before/after,
+text/hex and restore controls apply. Pressing `d` on the base clears it.
+The session list starts compact. Press `s` to show or hide the saved source tree
+under each session. Shared path prefixes appear once. These rows describe the
+whole session and cannot be selected; Enter still opens the session. PgUp/PgDn
+scroll a long source tree. Sources come from the backup, not today's config.
+Press `/` to filter the current list by name, path or session comment, without
+case sensitivity. Comments are matched in full even when clipped on screen.
+Space-separated terms must all match. On the session screen, matching sources
+remain beneath their session, with the tree shown automatically while filtering.
+Clearing the filter restores the chosen display mode. Enter keeps the filter;
+Esc clears active input, the current filter and comparison bases before going
+back. In unfiltered search results, Esc closes the search. Ctrl-U clears the input. Filters stay on their page
+when navigating into a directory and back; they do not search subdirectories.
+Press `f` to find files by name across all available sessions (respecting
+`--date`). Filename matching ignores case; all space-separated terms must match.
+Repeated file versions appear once, using their oldest surviving session.
+Version identity includes the original path, content and metadata, as in history.
+Results show that session's date and `session-hash/relative/path`, newest first.
+Use `/` to filter these results by path or the retained session's comment.
+Enter previews the selected version; `r` restores it. A new `f` search replaces
+the results, and Left returns to the previous list. Existing list filters do not
+restrict the search or change which session is retained.
 Encrypted data uses passwords from the environment first and prompts in the
 terminal when needed. Set passwords before opening the combined tree with Tab.
 Use `hobalight ./list` for a directory named `list`; command names take priority.
