@@ -1,0 +1,184 @@
+package agent
+
+import (
+	"bufio"
+	"context"
+	"fmt"
+	"io"
+	"os"
+	"path"
+	"slices"
+	"strings"
+)
+
+type browseChange struct {
+	path, mark    string
+	before, after *browseVersion
+}
+
+type browseComparison struct {
+	before, after Reference
+	changes       map[string]*browseChange
+	dirs          map[string]map[string]browseRow
+}
+
+// Use the same matching and metadata rules as the diff command, retaining only
+// changed paths for navigation. File content is read when a file is opened.
+func (s *Agent) compareBrowseSessions(ctx context.Context, before, after Reference) (*browseComparison, error) {
+	a, err := s.buildDiffIndex(ctx, diffTarget{id: before.Session})
+	if err != nil {
+		return nil, err
+	}
+	defer a.close()
+	b, err := s.buildDiffIndex(ctx, diffTarget{id: after.Session})
+	if err != nil {
+		return nil, err
+	}
+	defer b.close()
+	c := &browseComparison{before: before, after: after, changes: map[string]*browseChange{}, dirs: map[string]map[string]browseRow{}}
+	mixed := (len(a.session.Sources) == 0) != (len(b.session.Sources) == 0)
+	err = walkDiffIndexes(ctx, a, b, mixed, func(x, y *diffEntry) error {
+		if x != nil && y != nil && sameFileMetadata(x.File, y.File) {
+			return nil
+		}
+		change := &browseChange{mark: "~"}
+		version := func(e *diffEntry, ref Reference, session Session) (*browseVersion, error) {
+			if e == nil {
+				return nil, nil
+			}
+			relative, err := session.SessionPath(e.File.Path)
+			return &browseVersion{ref: ref, id: e.ID, path: relative}, err
+		}
+		var err error
+		change.before, err = version(x, before, a.session)
+		if err != nil {
+			return err
+		}
+		change.after, err = version(y, after, b.session)
+		if err != nil {
+			return err
+		}
+		switch {
+		case x == nil:
+			change.path, change.mark = y.Path, "+"
+		case y == nil:
+			change.path, change.mark = x.Path, "-"
+		default:
+			change.path = y.Path
+		}
+		c.changes[change.path] = change
+		c.add(change)
+		return nil
+	})
+	return c, err
+}
+
+func (c *browseComparison) add(change *browseChange) {
+	name := change.path
+	row := browseRow{label: change.mark + " " + path.Base(name), file: name}
+	for name != "" {
+		parent := browseParent(name)
+		if c.dirs[parent] == nil {
+			c.dirs[parent] = map[string]browseRow{}
+		}
+		key := path.Base(name)
+		if row.directory != "" {
+			key += "/"
+		}
+		if existing, ok := c.dirs[parent][key]; ok && existing.label[:1] != row.label[:1] {
+			row.label = "~" + row.label[1:]
+		}
+		c.dirs[parent][key] = row
+		name = parent
+		row = browseRow{label: change.mark + " " + path.Base(name) + "/", directory: name}
+	}
+}
+
+func (c *browseComparison) refresh(p *browsePage) {
+	p.rows = p.rows[:0]
+	for _, row := range c.dirs[p.dir] {
+		p.rows = append(p.rows, row)
+	}
+	slices.SortFunc(p.rows, func(a, b browseRow) int {
+		if (a.directory != "") != (b.directory != "") {
+			if a.directory != "" {
+				return -1
+			}
+			return 1
+		}
+		return strings.Compare(a.label[2:], b.label[2:])
+	})
+	p.selected = min(p.selected, max(0, len(p.rows)-1))
+}
+
+func (s *Agent) browseChangePreview(ctx context.Context, c *browseComparison, change *browseChange, side, mode string, rows, width int) (*browsePage, error) {
+	attach := func(p *browsePage) *browsePage {
+		p.comparison, p.change, p.side = c, change, side
+		return p
+	}
+	if side != "diff" {
+		v := change.before
+		if side == "after" {
+			v = change.after
+		}
+		if v == nil {
+			return attach(&browsePage{view: "absent", rows: []browseRow{{label: "(file absent " + side + ")"}}}), nil
+		}
+		p, err := s.browsePreview(ctx, v, mode, rows, width)
+		if err != nil {
+			return nil, err
+		}
+		return attach(p), nil
+	}
+	if mode == "" {
+		mode = "auto"
+	}
+	// Spool diff output to disk so large files do not accumulate in UI memory.
+	f, err := os.CreateTemp("", "hobalight-browse-diff-*")
+	if err != nil {
+		return nil, err
+	}
+	preview := &browseContent{spool: f, starts: []int64{0}, rows: max(1, rows), width: max(1, width), view: "text"}
+	target := func(v *browseVersion) diffTarget {
+		if v == nil {
+			return diffTarget{empty: true}
+		}
+		return diffTarget{id: v.id}
+	}
+	writer := bufio.NewWriter(f)
+	err = s.diffTargets(ctx, target(change.before), target(change.after), mode, writer)
+	if err != nil {
+		if ctx.Err() != nil {
+			preview.close()
+			return nil, ctx.Err()
+		}
+		// Keep metadata and the reason unavailable content cannot be compared visible.
+		if _, writeErr := fmt.Fprintf(writer, "\nError: %v\n", err); writeErr != nil {
+			preview.close()
+			return nil, writeErr
+		}
+	}
+	if err := writer.Flush(); err != nil {
+		preview.close()
+		return nil, err
+	}
+	if _, err := f.Seek(0, io.SeekStart); err != nil {
+		preview.close()
+		return nil, err
+	}
+	preview.buffer = bufio.NewReaderSize(f, 512)
+	lines, err := preview.readPage()
+	if err != nil {
+		preview.close()
+		return nil, err
+	}
+	preview.cache = map[int][]browseRow{0: lines}
+	if len(lines) == preview.rows {
+		preview.starts = append(preview.starts, preview.offset)
+	}
+	return attach(&browsePage{view: mode, preview: preview, rows: lines}), nil
+}
+
+func (p *browsePage) versionList() bool {
+	return p.tree != nil && p.tree.combined && p.file != "" && p.details == nil
+}

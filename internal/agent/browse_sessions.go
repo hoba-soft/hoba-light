@@ -49,7 +49,7 @@ func (s *Agent) browseCachedHeader(id string) (Reference, bool) {
 	return ref, err == nil
 }
 
-func (s *Agent) browseReferences(onSkipped func(error)) ([]Reference, error) {
+func (s *Agent) browseReferences(onSkipped func(error), onSession ...func(Reference, Session)) ([]Reference, error) {
 	ids, err := s.client.Sessions()
 	if err != nil {
 		return nil, err
@@ -65,7 +65,7 @@ func (s *Agent) browseReferences(onSkipped func(error)) ([]Reference, error) {
 			return nil, errors.New("invalid session ID from storage")
 		}
 		ref, ok := s.browseCachedHeader(id)
-		if !ok {
+		if !ok || len(onSession) != 0 {
 			session, err := s.scanDiffSession(ctx, id, func(string) error { return nil })
 			if err != nil {
 				if ctxErr := ctx.Err(); ctxErr != nil {
@@ -80,6 +80,9 @@ func (s *Agent) browseReferences(onSkipped func(error)) ([]Reference, error) {
 				continue
 			}
 			ref = Reference{Session: id, Directory: session.Directory, Started: session.Started, Status: session.CompletionStatus(), Comment: session.Comment}
+			for _, visit := range onSession {
+				visit(ref, session)
+			}
 		}
 		refs = append(refs, ref)
 	}

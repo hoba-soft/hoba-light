@@ -44,7 +44,7 @@ func commentSuffix(comment string) string {
 	if comment == "" {
 		return ""
 	}
-	return "  — " + displayText(comment)
+	return "  " + displayText(comment)
 }
 
 func (s *Agent) sessionFiles(id string) (Session, []sessionFile, error) {

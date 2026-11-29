@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"os"
 	"path"
 	"strings"
 	"unicode"
@@ -15,6 +16,7 @@ import (
 )
 
 type browseContent struct {
+	spool  *os.File
 	file   File
 	reader io.ReadCloser
 	buffer *bufio.Reader
@@ -28,6 +30,12 @@ type browseContent struct {
 }
 
 func (p *browseContent) close() {
+	if p.spool != nil {
+		name := p.spool.Name()
+		_ = p.spool.Close()
+		_ = os.Remove(name)
+		p.spool = nil
+	}
 	if p.reader != nil {
 		_ = p.reader.Close()
 		p.reader = nil
@@ -36,6 +44,14 @@ func (p *browseContent) close() {
 }
 
 func (s *Agent) openBrowseContent(ctx context.Context, p *browseContent, offset int64) error {
+	if p.spool != nil {
+		if _, err := p.spool.Seek(offset, io.SeekStart); err != nil {
+			return err
+		}
+		p.buffer = bufio.NewReaderSize(p.spool, 512)
+		p.offset = offset
+		return nil
+	}
 	p.close()
 	reader, err := s.openContent(ctx, p.file)
 	if err != nil {
@@ -195,7 +211,7 @@ func (s *Agent) browsePageRows(ctx context.Context, p *browseContent, index int)
 		return nil, nil
 	}
 	offset := p.starts[index]
-	if p.reader == nil || p.offset != offset {
+	if (p.reader == nil && p.spool == nil) || p.offset != offset {
 		if err := s.openBrowseContent(ctx, p, offset); err != nil {
 			return nil, err
 		}
