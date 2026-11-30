@@ -1,6 +1,10 @@
 name: hoba-light
 
 on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
   workflow_dispatch:
     inputs:
       publish:
@@ -137,7 +141,7 @@ jobs:
 
   publish:
     needs: [prepare, packages]
-    if: github.ref == 'refs/heads/main' && inputs.publish
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.publish
     runs-on: ubuntu-latest
     permissions:
       contents: write
