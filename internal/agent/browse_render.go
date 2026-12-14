@@ -318,12 +318,15 @@ func (b *browseUI) statusLines(page *browsePage) []string {
 		if !b.complete {
 			lines = append(lines, fmt.Sprintf("Loading file tree… %d/%d sessions", b.loaded, len(b.refs)))
 		}
+		if len(b.locked) > 0 {
+			lines = append(lines, fmt.Sprintf("Locked sessions: %d. Unlock in calendar (Tab)", len(b.locked)))
+		}
 		if b.failed > 0 {
 			lines = append(lines, fmt.Sprintf("Unable to load %d sessions", b.failed))
 		}
 	}
-	if b.skipped > 0 {
-		lines = append(lines, fmt.Sprintf("Skipped sessions: %d. Check passwords or storage.", b.skipped))
+	if skipped := b.skipped + page.searchSkipped; skipped > 0 {
+		lines = append(lines, fmt.Sprintf("Skipped sessions: %d. Check passwords or storage.", skipped))
 	}
 	return lines
 }

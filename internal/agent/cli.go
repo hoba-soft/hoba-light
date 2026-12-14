@@ -12,6 +12,7 @@ import (
 
 	cfg "github.com/hoba-soft/hoba-light/internal/config"
 	"github.com/hoba-soft/hoba-light/internal/sourceplugin"
+	"golang.org/x/term"
 )
 
 // Run executes the command-line interface using the supplied storage and file source connections.
@@ -122,8 +123,16 @@ func Run(args []string, name string, selectTransport func(Config) Transport, sou
 	transport := selectTransport(c)
 	transport.Source = source
 	transport.Client = name
+	ctx := context.Background()
+	restoring := args[0] == "restore" || args[0] == "restore-to"
+	if restoring {
+		var stop context.CancelFunc
+		ctx, stop = signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
+		defer stop()
+		defer func() { result = restoreCLIResult(ctx, result) }()
+	}
 	if *askPassword {
-		password, e := cfg.ReadPassword()
+		password, e := cfg.ReadPasswordContext(ctx)
 		if e != nil {
 			return e
 		}
@@ -186,7 +195,6 @@ func Run(args []string, name string, selectTransport func(Config) Transport, sou
 			return err
 		}
 	}
-	ctx := context.Background()
 	if args[0] == "backup" || backupPath {
 		var stop context.CancelFunc
 		ctx, stop = signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
@@ -197,7 +205,7 @@ func Run(args []string, name string, selectTransport func(Config) Transport, sou
 		return err
 	}
 	defer func() { result = errors.Join(result, closeClient()) }()
-	s.crypto.SetPrompt(cfg.ReadObjectPassword)
+	s.crypto.SetPrompt(cfg.ObjectPasswordPrompt(ctx))
 	s.sessionDate = date
 	s.progress = progressPrinter(os.Stderr)
 	switch args[0] {
@@ -225,6 +233,13 @@ func Run(args []string, name string, selectTransport func(Config) Transport, sou
 		}
 		return fmt.Errorf("unknown command %q", args[0])
 	}
+}
+
+func restoreCLIResult(ctx context.Context, result error) error {
+	if ctx.Err() == nil {
+		return result
+	}
+	return fmt.Errorf("restore interrupted: %w", restoreError(ctx, result))
 }
 
 func isBackupPath(args []string) bool {
@@ -270,7 +285,10 @@ func runBrowse(c Config, date, start string, transport Transport) (result error)
 		}
 	}()
 	if err == nil {
-		s.crypto.SetPrompt(cfg.ReadObjectPassword)
+		// Piped navigation has no password prompt. Missing keys remain skippable.
+		if term.IsTerminal(int(os.Stdin.Fd())) {
+			s.crypto.SetPrompt(cfg.ReadObjectPassword)
+		}
 		s.sessionDate = date
 		s.progress = progressPrinter(os.Stderr)
 		err = s.browse(ctx, os.Stdin, os.Stdout, start)

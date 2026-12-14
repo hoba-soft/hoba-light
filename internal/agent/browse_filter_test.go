@@ -262,3 +262,33 @@ func TestBrowseEscapeResetsTransientStateBeforeNavigation(t *testing.T) {
 		t.Fatal("second Escape should navigate back from search")
 	}
 }
+
+func TestBrowseVersionSelectionIdentity(t *testing.T) {
+	const file = "root/docs/report"
+	version := func(id, session, path string) browseVersion {
+		return browseVersion{id: id, path: path, ref: Reference{Session: session, Comment: "visible"}}
+	}
+	a := version("A", "old", "report")
+	b := version("B", "middle", "report")
+	promoted := version("A", "new", "docs/report")
+	for _, filter := range []string{"", "visible"} {
+		tree := newBrowseTree(true)
+		tree.versions[file] = []browseVersion{b, a}
+		page := browsePage{tree: tree, file: file, filter: filter, selected: 1}
+		page.refresh()
+		tree.versions[file] = []browseVersion{promoted, b}
+		page.refresh()
+		if got := page.selectedVersion(); got == nil || got.ref.Session != "new" || got.path != promoted.path {
+			t.Fatalf("combined selection filter %q: %+v", filter, got)
+		}
+		// Other lists can deliberately contain the same object from distinct sessions.
+		other := version("A", "other", "report")
+		list := browsePage{baseRows: []browseRow{{version: &a}, {version: &other}}, filter: filter, selected: 1}
+		list.refresh()
+		list.baseRows[0], list.baseRows[1] = list.baseRows[1], list.baseRows[0]
+		list.refresh()
+		if list.selectedVersion() != &other {
+			t.Fatalf("session selection filter %q: %+v", filter, list.selectedVersion())
+		}
+	}
+}

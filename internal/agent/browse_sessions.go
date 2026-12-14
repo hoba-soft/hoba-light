@@ -61,6 +61,7 @@ type browseVersion struct {
 }
 
 type browseBatch struct {
+	ref   Reference
 	files []browseFile
 	err   error
 }
@@ -103,6 +104,8 @@ func (s *Agent) browseFiles(ref Reference) ([]browseFile, error) {
 }
 
 func (s *Agent) streamBrowseTree(ctx context.Context, refs []Reference) <-chan browseBatch {
+	// Only foreground actions may read a password from the keyboard.
+	worker := &Agent{client: s.client, crypto: s.crypto.WithoutPrompt(), cacheDir: s.cacheDir, index: s.index, logger: s.logger}
 	out := make(chan browseBatch)
 	go func() {
 		defer close(out)
@@ -110,13 +113,51 @@ func (s *Agent) streamBrowseTree(ctx context.Context, refs []Reference) <-chan b
 			if ctx.Err() != nil {
 				return
 			}
-			files, err := s.browseFiles(ref)
+			files, err := worker.browseFiles(ref)
 			select {
-			case out <- browseBatch{files: files, err: err}:
+			case out <- browseBatch{ref: ref, files: files, err: err}:
 			case <-ctx.Done():
 				return
 			}
 		}
 	}()
 	return out
+}
+
+func (b *browseUI) treeBatch(ctx context.Context, batch browseBatch, ok bool) {
+	if !ok {
+		b.updates, b.complete = nil, true
+		if b.retryLocked {
+			b.retryLocked = false
+			b.retryTree(ctx)
+		}
+		return
+	}
+	b.loaded++
+	switch {
+	case errors.Is(batch.err, objectcrypto.ErrKey):
+		b.locked = append(b.locked, batch.ref)
+	case batch.err != nil:
+		b.failed++
+	default:
+		b.treeRoot.tree.add(batch.files)
+	}
+}
+
+// Retry only missing-key failures, once per return from the calendar.
+func (b *browseUI) retryTree(ctx context.Context) {
+	if len(b.locked) == 0 {
+		return
+	}
+	tree := b.treeRoot.tree
+	if tree.order == nil {
+		tree.order = make(map[string]int, len(b.refs))
+		for i, ref := range b.refs {
+			tree.order[ref.Session] = i
+		}
+	}
+	b.loaded -= len(b.locked)
+	b.complete = false
+	b.updates = b.agent.streamBrowseTree(ctx, b.locked)
+	b.locked = nil
 }

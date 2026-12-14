@@ -2,11 +2,14 @@ package storage
 
 import (
 	"bytes"
+	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestGCUsesSessionObjectsAsRoots(t *testing.T) {
@@ -172,5 +175,59 @@ func TestGCRetainsOlderSessionsAndSharedBlobs(t *testing.T) {
 		if _, err := os.Stat(s.object(id)); err != nil {
 			t.Fatal(err)
 		}
+	}
+}
+
+type gcProbe struct {
+	storageBackend
+	reads map[string]int
+	moves int
+}
+
+func (b *gcProbe) Read(key string) ([]byte, error) {
+	b.reads[key]++
+	return b.storageBackend.Read(key)
+}
+
+func (b *gcProbe) Move(from, to string) error {
+	b.moves++
+	if b.moves == 2 {
+		return io.ErrUnexpectedEOF
+	}
+	return b.storageBackend.Move(from, to)
+}
+
+func TestGCPlansOnceAndStopsAtFirstFailure(t *testing.T) {
+	for _, mode := range []string{"dry-run output", "output", "move"} {
+		t.Run(mode, func(t *testing.T) {
+			root := t.TempDir()
+			s := newStore(t, filepath.Join(root, "store"))
+			id := seedRetentionSession(t, s, filepath.Join(root, "source", "file"), time.Now().Add(-72*time.Hour), "data", false)
+			s.retention = Retention{Days: 1}
+			probe := &gcProbe{storageBackend: s.backend, reads: map[string]int{}}
+			s.backend = probe
+			var output io.Writer = rejectingDiffWriter{}
+			wantErr, wantMoves := io.ErrClosedPipe, 1
+			switch mode {
+			case "dry-run output":
+				wantMoves = 0
+			case "move":
+				output, wantErr, wantMoves = io.Discard, io.ErrUnexpectedEOF, 2
+			}
+			err := s.gcOptions(output, mode == "dry-run output", true)
+			if !errors.Is(err, wantErr) || probe.moves != wantMoves || probe.reads[objectKey(id)] != 1 {
+				t.Fatalf("error %v, moves %d, reads %v", err, probe.moves, probe.reads)
+			}
+			if mode == "move" && !strings.Contains(err.Error(), "after moving 1 objects") {
+				t.Fatal(err)
+			}
+			wantActive := 2
+			if mode == "dry-run output" {
+				wantActive = 3
+			}
+			if got := len(retentionObjectIDs(t, s)); got != wantActive {
+				t.Fatalf("%d active objects", got)
+			}
+		})
 	}
 }

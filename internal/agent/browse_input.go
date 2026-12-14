@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"golang.org/x/term"
@@ -16,7 +17,7 @@ type browseKey struct {
 
 // Request only one key at a time. While an action is active the terminal
 // can deliver interrupt signals without a competing read.
-func browseKeys(ctx context.Context, reader *bufio.Reader) (<-chan browseKey, chan<- struct{}) {
+func browseKeys(ctx context.Context, reader *bufio.Reader, fd int) (<-chan browseKey, chan<- struct{}) {
 	keys := make(chan browseKey)
 	request := make(chan struct{}, 1)
 	request <- struct{}{}
@@ -27,7 +28,7 @@ func browseKeys(ctx context.Context, reader *bufio.Reader) (<-chan browseKey, ch
 				return
 			case <-request:
 			}
-			key, err := readBrowseKey(reader)
+			key, err := readBrowseKeyFD(reader, fd)
 			select {
 			case keys <- browseKey{key, err}:
 			case <-ctx.Done():
@@ -65,6 +66,23 @@ func browseWithSignals(ctx context.Context, fd int, original *term.State, work f
 }
 
 func readBrowseKey(reader *bufio.Reader) (string, error) {
+	return readBrowseKeyFD(reader, -1)
+}
+
+// Peek without consuming an incomplete prefix or starting a competing read.
+func browseEscapeReady(reader *bufio.Reader, fd, n int, deadline time.Time) bool {
+	for reader.Buffered() < n {
+		if fd < 0 || !browseInputReady(fd, deadline) {
+			return false
+		}
+		if _, err := reader.Peek(reader.Buffered() + 1); err != nil {
+			return false
+		}
+	}
+	return true
+}
+
+func readBrowseKeyFD(reader *bufio.Reader, fd int) (string, error) {
 	b, err := reader.ReadByte()
 	if err != nil {
 		return "", err
@@ -81,15 +99,19 @@ func readBrowseKey(reader *bufio.Reader) (string, error) {
 	case 21:
 		return "clear", nil
 	case 27:
-		if reader.Buffered() >= 2 {
+		deadline := time.Now().Add(60 * time.Millisecond)
+		if browseEscapeReady(reader, fd, 1, deadline) {
 			prefix, _ := reader.Peek(1)
-			if prefix[0] == '[' || prefix[0] == 'O' {
+			if (prefix[0] == '[' || prefix[0] == 'O') && browseEscapeReady(reader, fd, 2, deadline) {
 				reader.Discard(1)
 				code, _ := reader.ReadByte()
 				switch code {
 				case '<':
-					return readBrowseMouse(reader)
+					return readBrowseMouse(reader, fd, deadline)
 				case '5', '6':
+					if fd >= 0 && !browseEscapeReady(reader, fd, 1, deadline) {
+						return "", nil
+					}
 					end, err := reader.ReadByte()
 					if err != nil {
 						return "", err
@@ -128,9 +150,12 @@ func readBrowseKey(reader *bufio.Reader) (string, error) {
 
 // SGR mouse reports contain the button code and cursor coordinates. Ignore
 // click and release events so only the wheel acts on the preview.
-func readBrowseMouse(reader *bufio.Reader) (string, error) {
+func readBrowseMouse(reader *bufio.Reader, fd int, deadline time.Time) (string, error) {
 	var report [32]byte
 	for i := range report {
+		if fd >= 0 && !browseEscapeReady(reader, fd, 1, deadline) {
+			return "", nil
+		}
 		b, err := reader.ReadByte()
 		if err != nil {
 			return "", err

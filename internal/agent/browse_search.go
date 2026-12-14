@@ -2,12 +2,14 @@ package agent
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"path"
 	"slices"
 	"strings"
 	"time"
 
+	"github.com/hoba-soft/hoba-light/internal/objectcrypto"
 	"github.com/mattn/go-runewidth"
 )
 
@@ -38,12 +40,27 @@ func (s *Agent) browseSearch(ctx context.Context, refs []Reference, query string
 		}
 		return strings.Compare(a.Session, b.Session)
 	})
+	var lastSkipped error
 	seen := map[string]bool{}
 	for _, ref := range ordered {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
 		files, err := s.browseFiles(ref)
+		if errors.Is(err, objectcrypto.ErrPrompt) {
+			if ctxErr := ctx.Err(); ctxErr != nil && !errors.Is(err, ctxErr) {
+				err = errors.Join(ctxErr, err)
+			}
+			return nil, fmt.Errorf("session %.8s: %w", ref.Session, err)
+		}
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return nil, ctxErr
+		}
+		if errors.Is(err, objectcrypto.ErrKey) {
+			result.searchSkipped++
+			lastSkipped = fmt.Errorf("session %.8s: %w", ref.Session, err)
+			continue
+		}
 		if err != nil {
 			return nil, fmt.Errorf("session %.8s: %w", ref.Session, err)
 		}
@@ -58,6 +75,9 @@ func (s *Agent) browseSearch(ctx context.Context, refs []Reference, query string
 			seen[v.id] = true
 			result.baseRows = append(result.baseRows, browseRow{label: browseSearchLabel(v), version: &v})
 		}
+	}
+	if lastSkipped != nil && result.searchSkipped == len(ordered) {
+		return nil, fmt.Errorf("skipped all %d sessions: %w", result.searchSkipped, lastSkipped)
 	}
 	// Keep the usual newest-first display, but use each version's first date.
 	slices.SortFunc(result.baseRows, func(a, b browseRow) int {

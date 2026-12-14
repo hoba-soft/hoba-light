@@ -45,7 +45,46 @@ type backupInput struct {
 	check func() error
 }
 
-func (s *Agent) backupStream(ident Identity, writes *backupFileWrites, open func() (backupInput, error)) (id string, failure error) {
+// Verified blobs are immutable. Never share checks across sources (which can
+// use different encryption profiles), or trust a publication without reading it.
+type sourceBlobs struct {
+	*Agent
+	mu            sync.Mutex
+	verified      map[string]bool
+	cacheDisabled bool
+}
+
+func (s *sourceBlobs) reusable(id string) error {
+	s.mu.Lock()
+	disabled := s.cacheDisabled
+	ok := s.verified[id]
+	s.mu.Unlock()
+	if disabled {
+		return s.checkReusableBlob(id)
+	}
+	if ok {
+		return s.client.Context.Err()
+	}
+	if err := s.checkReusableBlob(id); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	if s.cacheDisabled {
+		// This read may predate a failed conflict check.
+		s.mu.Unlock()
+		return s.checkReusableBlob(id)
+	}
+	if s.verified == nil {
+		s.verified = make(map[string]bool)
+	} else if len(s.verified) >= 4096 {
+		clear(s.verified)
+	}
+	s.verified[id] = true
+	s.mu.Unlock()
+	return nil
+}
+
+func (s *sourceBlobs) backupStream(ident Identity, writes *backupFileWrites, open func() (backupInput, error)) (id string, failure error) {
 	ctx := s.client.Context
 	if err := ctx.Err(); err != nil {
 		return "", err
@@ -71,7 +110,7 @@ func (s *Agent) backupStream(ident Identity, writes *backupFileWrites, open func
 	if err := s.read(id, 'F', &cached); err == nil {
 		intact := true
 		for _, chunk := range cached.ContentChunks() {
-			if err := s.checkReusableBlob(chunk.Blob); err != nil {
+			if err := s.reusable(chunk.Blob); err != nil {
 				intact = false
 				break
 			}
@@ -144,7 +183,7 @@ func (s *Agent) backupStream(ident Identity, writes *backupFileWrites, open func
 }
 
 // Each chunk is staged on disk so whole-file mode also uses bounded memory.
-func (s *Agent) backupChunk(input io.Reader, writes *backupFileWrites) (model.Chunk, error) {
+func (s *sourceBlobs) backupChunk(input io.Reader, writes *backupFileWrites) (model.Chunk, error) {
 	compressed, err := s.newBackupStage()
 	if err != nil {
 		return model.Chunk{}, err
@@ -167,15 +206,14 @@ func (s *Agent) backupChunk(input io.Reader, writes *backupFileWrites) (model.Ch
 	if err = zw.Close(); err != nil {
 		return model.Chunk{}, err
 	}
-	if err = compressed.Sync(); err != nil {
-		return model.Chunk{}, err
-	}
+	// This temporary ZIP is only read back for upload. Storage syncs the
+	// destination before publishing it.
 	if err = compressed.Close(); err != nil {
 		return model.Chunk{}, err
 	}
 	blob := hex.EncodeToString(h.Sum(nil)) + "B"
 	target := blob
-	probeErr := s.checkReusableBlob(target)
+	probeErr := s.reusable(target)
 	if probeErr != nil && !errors.Is(probeErr, os.ErrNotExist) {
 		return model.Chunk{}, fmt.Errorf("publish blob %s: %w", blob, probeErr)
 	}
@@ -188,6 +226,12 @@ func (s *Agent) backupChunk(input io.Reader, writes *backupFileWrites) (model.Ch
 				return model.Chunk{}, fmt.Errorf("publish blob %s: %w", blob, err)
 			}
 			if checkErr := s.checkReusableBlob(target); checkErr != nil {
+				// The store may have changed behind a verified read. Stop
+				// trusting cached checks for the rest of this source.
+				s.mu.Lock()
+				s.cacheDisabled = true
+				s.verified = nil
+				s.mu.Unlock()
 				return model.Chunk{}, fmt.Errorf("publish blob %s: conflicting destination: %w", blob, checkErr)
 			}
 			writes.reused = true
@@ -380,6 +424,7 @@ func (s *Agent) backupSource(dir string, summary *backupSummary, excludes []excl
 	next := 0
 	var group sync.WaitGroup
 	report(abs)
+	blobs := &sourceBlobs{Agent: s}
 	work := func() {
 		for {
 			progressMu.Lock()
@@ -399,7 +444,7 @@ func (s *Agent) backupSource(dir string, summary *backupSummary, excludes []excl
 			} else if file.err != nil {
 				result.id, result.err = s.failedIdentity(file.entry.Metadata, sourceFailure(file.err))
 			} else {
-				result.id, result.err = s.backupStream(file.entry.Metadata, &result.writes, func() (backupInput, error) {
+				result.id, result.err = blobs.backupStream(file.entry.Metadata, &result.writes, func() (backupInput, error) {
 					input, err := plugin.Open(file.entry.ID)
 					if err != nil {
 						return backupInput{}, pluginReadError(err)

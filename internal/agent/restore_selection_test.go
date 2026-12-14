@@ -55,7 +55,7 @@ func TestRestorePreparationReportsCheckedMetadata(t *testing.T) {
 			checked = max(checked, p.done)
 		}
 	}
-	_, err = s.restoreItems(id, "", "")
+	_, err = s.restoreItems(t.Context(), id, "", "")
 	must(t, err)
 	if checked != 64 {
 		t.Fatalf("preparation did not update: %d", checked)

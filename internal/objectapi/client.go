@@ -51,20 +51,36 @@ func New(address string) (*Client, error) {
 	}
 	return &Client{base: strings.TrimRight(u.String(), "/"), HTTP: &http.Client{Timeout: 30 * time.Minute}, Context: context.Background()}, nil
 }
+
+// The transport can keep reading after Do returns. Borrow the source for one
+// Read at a time so a retry can retire this reader without waiting for Close.
+type uploadReader chan io.Reader
+
+func (u uploadReader) Read(p []byte) (int, error) {
+	source, ok := <-u
+	if !ok {
+		return 0, io.EOF
+	}
+	n, err := source.Read(p)
+	u <- source
+	return n, err
+}
+
 func (c *Client) request(method, path string, body io.ReadSeeker) (*http.Response, error) {
 	// A bounded wait prevents an unreachable/busy repository hanging the CLI forever.
 	ctx, cancel := context.WithTimeout(c.Context, 30*time.Minute)
 	// Keep the context alive while callers consume the response.
 	for attempt := 0; ; attempt++ {
+		var input io.Reader
+		var upload uploadReader
 		if body != nil {
 			if _, err := body.Seek(0, io.SeekStart); err != nil {
 				cancel()
 				return nil, err
 			}
-		}
-		var input io.Reader
-		if body != nil {
-			input = struct{ io.Reader }{body}
+			upload = make(uploadReader, 1)
+			upload <- body
+			input = upload
 		}
 		req, err := http.NewRequestWithContext(ctx, method, c.base+path, input)
 		if err != nil {
@@ -85,6 +101,15 @@ func (c *Client) request(method, path string, body io.ReadSeeker) (*http.Respons
 		if err := errors.Join(drainErr, closeErr); err != nil {
 			cancel()
 			return nil, err
+		}
+		if upload != nil {
+			select {
+			case <-upload:
+				close(upload)
+			case <-ctx.Done():
+				cancel()
+				return nil, ctx.Err()
+			}
 		}
 		delay := time.Duration(min(attempt+1, 5)) * time.Second
 		if seconds, e := strconv.Atoi(resp.Header.Get("Retry-After")); e == nil && seconds >= 0 {

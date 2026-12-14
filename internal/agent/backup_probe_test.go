@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"path/filepath"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -86,5 +87,55 @@ func TestBackupDiscoversAllFilesWhileWorkerIsBusy(t *testing.T) {
 	must(t, err)
 	if len(files) != 4 {
 		t.Fatalf("got %d files, want 4", len(files))
+	}
+}
+
+func TestBackupChecksSharedBlobOncePerSource(t *testing.T) {
+	a, _, _, blob := verifyFixture(t)
+	a.workers = 1
+	source := filepath.Join(filepath.Dir(a.localRoot), "source")
+	writeFile(t, filepath.Join(source, "duplicate"), []byte("content"))
+	transport := a.client.HTTP.Transport
+	var reads atomic.Int32
+	a.client.HTTP.Transport = backupProbeTransport(func(r *http.Request) (*http.Response, error) {
+		if r.URL.Path == "/objects/"+blob && r.Method == http.MethodGet {
+			reads.Add(1)
+		}
+		return transport.RoundTrip(r)
+	})
+	for range 2 {
+		_, err := a.backup(source)
+		must(t, err)
+		if got := reads.Swap(0); got != 1 {
+			t.Fatalf("got %d reads of shared blob, want 1", got)
+		}
+	}
+	writeFile(t, a.object(blob), []byte("damaged archive"))
+	if _, err := a.backup(source); err == nil {
+		t.Fatal("reused a blob damaged after the previous backup")
+	}
+}
+
+func TestBackupConflictRechecksDestination(t *testing.T) {
+	a := newStore(t, t.TempDir())
+	blobs := &sourceBlobs{Agent: a}
+	const content = "shared content"
+	id := hash([]byte(content)) + "B"
+	transport := a.client.HTTP.Transport
+	a.client.HTTP.Transport = backupProbeTransport(func(r *http.Request) (*http.Response, error) {
+		if r.URL.Path == "/objects/"+id && r.Method == http.MethodPut {
+			// A competing worker verified its publication after our initial
+			// miss, but the destination is now corrupt.
+			blobs.verified = map[string]bool{id: true}
+			writeFile(t, a.object(id), []byte("damaged archive"))
+		}
+		return transport.RoundTrip(r)
+	})
+	_, err := blobs.backupChunk(strings.NewReader(content), &backupFileWrites{})
+	if err == nil || !strings.Contains(err.Error(), "conflicting destination") {
+		t.Fatalf("expected failed conflict verification, got %v", err)
+	}
+	if _, err := blobs.backupChunk(strings.NewReader(content), &backupFileWrites{}); err == nil {
+		t.Fatal("reused a damaged destination after conflict verification failed")
 	}
 }

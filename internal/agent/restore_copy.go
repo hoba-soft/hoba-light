@@ -46,8 +46,18 @@ func copyRestoredFile(ctx context.Context, from, to string, size int64, modified
 	if err = ctx.Err(); err != nil {
 		return err
 	}
-	if err = os.Chtimes(to, modified, modified); err != nil {
+	if err = setRestoreTime(target, modified); err != nil {
 		return err
 	}
-	return target.Sync()
+	if err = target.Sync(); err != nil {
+		return err
+	}
+	current, err := os.Lstat(to)
+	if err != nil {
+		return err
+	}
+	if !current.Mode().IsRegular() || !os.SameFile(info, current) {
+		return errors.New("restored path changed during copy")
+	}
+	return ctx.Err()
 }

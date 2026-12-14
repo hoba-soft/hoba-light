@@ -229,7 +229,12 @@ func (b *browseUI) switchTree(ctx context.Context) {
 	}
 	b.calendar = slices.Delete(b.pages, n, len(b.pages))
 	b.pages = []*browsePage{b.treeRoot}
-	if b.updates == nil && !b.complete {
+	if b.updates != nil {
+		// A locked batch may still be waiting for the event loop after an unlock.
+		b.retryLocked = true
+	} else if b.complete {
+		b.retryTree(ctx)
+	} else {
 		b.updates = b.agent.streamBrowseTree(ctx, b.refs)
 	}
 }

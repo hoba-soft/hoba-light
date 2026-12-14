@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -11,6 +12,7 @@ import (
 	"time"
 
 	"github.com/hoba-soft/hoba-light/internal/config"
+	"github.com/hoba-soft/hoba-light/internal/objectcrypto"
 	"github.com/mattn/go-runewidth"
 )
 
@@ -176,6 +178,90 @@ func TestBrowseSearchRowWidths(t *testing.T) {
 	for _, width := range []int{0, 10, 40, 60, 100} {
 		if got := browseSearchRow(v, width); runewidth.StringWidth(got) > width {
 			t.Fatalf("row exceeds %d: %s", width, got)
+		}
+	}
+}
+
+func TestBrowseLockedSession(t *testing.T) {
+	root := t.TempDir()
+	s := newStore(t, filepath.Join(root, "store"))
+	source := filepath.Join(root, "source")
+	writeFile(t, filepath.Join(source, "report"), []byte("plain"))
+	_, err := s.backup(source)
+	must(t, err)
+	s.crypto = encryptionRing(t, "secret")
+	writeFile(t, filepath.Join(source, "report"), []byte("private"))
+	locked, err := s.backup(source)
+	must(t, err)
+	refs, err := s.browseReferences(nil)
+	must(t, err)
+	s.cacheDir = ""
+	s.index = nil
+	s.crypto, err = objectcrypto.New(nil, nil, nil)
+	must(t, err)
+	calls := 0
+	s.crypto.SetPrompt(func(objectcrypto.Profile, int) (string, error) { calls++; return "secret", nil })
+	ctx := context.Background()
+	var ref Reference
+	for _, candidate := range refs {
+		if candidate.Session == locked {
+			ref = candidate
+		}
+	}
+	batches := s.streamBrowseTree(ctx, []Reference{ref})
+	batch := <-batches
+	if !errors.Is(batch.err, objectcrypto.ErrKey) || calls != 0 {
+		t.Fatalf("background err=%v prompts=%d", batch.err, calls)
+	}
+	if _, err := s.browseFiles(ref); err != nil || calls != 1 {
+		t.Fatalf("foreground err=%v prompts=%d", err, calls)
+	}
+	if batch := <-s.streamBrowseTree(ctx, []Reference{ref}); batch.err != nil || len(batch.files) != 1 || calls != 1 {
+		t.Fatalf("shared key batch=%v prompts=%d", batch, calls)
+	}
+
+	s.crypto, err = objectcrypto.New(nil, nil, nil)
+	must(t, err)
+	page, err := s.browseSearch(ctx, refs, "report")
+	must(t, err)
+	if len(page.rows) != 1 || page.rows[0].version.ref.Session == locked || page.searchSkipped != 1 {
+		t.Fatalf("partial results %+v", page)
+	}
+	ui := browseUI{treeRoot: &browsePage{tree: newBrowseTree(true)}}
+	if !strings.Contains(strings.Join(ui.statusLines(page), " "), "Skipped sessions: 1") {
+		t.Fatal("missing skip status")
+	}
+	if _, err := s.browseSearch(ctx, []Reference{ref}, "report"); !errors.Is(err, objectcrypto.ErrKey) {
+		t.Fatalf("all locked: %v", err)
+	}
+
+	calls = 0
+	s.crypto.SetPrompt(func(objectcrypto.Profile, int) (string, error) {
+		calls++
+		if calls == 1 {
+			return "", io.ErrClosedPipe
+		}
+		return "secret", nil
+	})
+	page, err = s.browseSearch(ctx, refs, "report")
+	if page != nil || !errors.Is(err, io.ErrClosedPipe) || errors.Is(err, objectcrypto.ErrKey) || !objectcrypto.Unverified(err) || !strings.Contains(err.Error(), locked[:8]) {
+		t.Fatalf("failed prompt: page=%v err=%v", page, err)
+	}
+	page, err = s.browseSearch(ctx, refs, "report")
+	must(t, err)
+	if calls != 2 || len(page.rows) != 2 || page.searchSkipped != 0 {
+		t.Fatalf("prompt retry: calls=%d page=%+v", calls, page)
+	}
+
+	s.crypto, err = objectcrypto.New(nil, nil, nil)
+	must(t, err)
+	calls = 0
+	s.crypto.SetPrompt(func(objectcrypto.Profile, int) (string, error) { calls++; return "", nil })
+	for range 2 {
+		page, err = s.browseSearch(ctx, refs, "report")
+		must(t, err)
+		if calls != 1 || len(page.rows) != 1 || page.searchSkipped != 1 {
+			t.Fatalf("intentional skip: calls=%d page=%+v", calls, page)
 		}
 	}
 }

@@ -216,18 +216,23 @@ func (c *Config) decodeSettings(b []byte) error {
 	// Version 1.8 wrote this header into shared configs. It is not a user setting.
 	document := struct {
 		*Config         `yaml:",inline"`
-		LegacyTrashDays *int      `yaml:"trash_retention_days"`
+		LegacyTrashDays yaml.Node `yaml:"trash_retention_days"`
 		IgnoredStorage  yaml.Node `yaml:"storage"`
 		IgnoredHeader   yaml.Node `yaml:"store_format"`
 	}{Config: c}
 	if err := decodeYAMLDocument(bytes.NewReader(b), &document, true); err != nil && !errors.Is(err, io.EOF) {
 		return fmt.Errorf("%s: %w", c.Path, err)
 	}
-	if document.LegacyTrashDays != nil {
+	if legacy := document.LegacyTrashDays; !legacy.IsZero() {
+		if legacy.Tag != "!!int" {
+			return errors.New("trash_retention_days must be a positive integer")
+		}
 		if c.Retention.TrashDays != 0 {
 			return errors.New("use only retention.trash_days or trash_retention_days")
 		}
-		c.Retention.TrashDays = *document.LegacyTrashDays
+		if err := legacy.Decode(&c.Retention.TrashDays); err != nil {
+			return fmt.Errorf("trash_retention_days: %w", err)
+		}
 	} else if c.Retention.TrashDays == 0 {
 		c.Retention.TrashDays = DefaultTrashRetentionDays
 	}

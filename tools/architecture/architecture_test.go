@@ -14,7 +14,7 @@ import (
 // allowing either executable to acquire the other's implementation.
 func TestComponentBoundaries(t *testing.T) {
 	const prefix = "github.com/hoba-soft/hoba-light/internal/"
-	for _, component := range []string{"agent", "storage", "model", "objectapi", "config", "atomicfile", "objectcrypto", "sourceplugin"} {
+	for _, component := range []string{"agent", "storage", "model", "objectapi", "config", "atomicfile", "objectcrypto", "sourceplugin", "display", "buildinfo"} {
 		root := filepath.Join("..", "..", "internal", component)
 		entries, err := os.ReadDir(root)
 		if err != nil {
@@ -38,7 +38,7 @@ func TestComponentBoundaries(t *testing.T) {
 					continue
 				}
 				dep := strings.TrimPrefix(path, prefix)
-				if (component == "agent" || component == "storage") && (dep == "model" || dep == "objectapi" || dep == "config" || dep == "atomicfile" || dep == "objectcrypto") {
+				if (component == "agent" || component == "storage") && (dep == "model" || dep == "objectapi" || dep == "config" || dep == "atomicfile" || dep == "objectcrypto" || dep == "display" || dep == "buildinfo") {
 					continue
 				}
 				if component == "agent" && dep == "sourceplugin" || component == "sourceplugin" && (dep == "config" || dep == "model") {

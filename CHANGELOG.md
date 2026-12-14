@@ -1,5 +1,31 @@
 # Hoba Light changelog
 
+## 1.11.0 (2026-12-14)
+
+- **Before upgrading**, check any legacy `trash_retention_days` setting.
+  Use a positive integer such as `2`. Values such as `2.0` and `null` now
+  fail validation. You can also move the setting to `retention.trash_days`.
+  The default remains 30 days. Existing backups need no conversion.
+- Backups reuse successful checks of shared data chunks within each source.
+  Remote uploads restart from the beginning after an HTTP 503 response,
+  even when the previous request was still reading the upload.
+- In `hl browse`, loading the file tree in the background no longer prompts
+  for passwords. Open a locked session in the calendar and press Tab to
+  return to the tree. It retries only the locked sessions. Search reports
+  skipped sessions and returns an error if all are locked. On macOS and
+  Linux, the browser waits up to 60 ms for split arrow-key sequences.
+- Ctrl+C now cancels `restore` and `restore-to` during planning and copying.
+  Failed sessions with no files report an error. You can still recover intact
+  files from partial backups.
+- On filesystems that require copying into the destination, restore sets
+  timestamps through the open file and checks for path replacement. A crash
+  during this copy can still leave a partial file.
+- `verify --repair` rechecks active objects before replacing them and skips
+  file recovery when it cannot verify competing copies in the trash.
+- `gc` reuses session and file metadata when planning retention and checks
+  references even in expiring sessions before moving objects. It stops on
+  output errors. Objects already moved or deleted stay that way.
+
 ## 1.10.0 (2026-12-14)
 
 - Explicit backups now stop when overlapping paths have conflicting encryption

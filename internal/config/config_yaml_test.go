@@ -92,6 +92,9 @@ func TestTrashRetentionSettings(t *testing.T) {
 	}{
 		{"retention: {days: 7}", 30},
 		{"retention: {trash_days: 17}", 17},
+		{"trash_retention_days: 1.5", 0},
+		{"trash_retention_days: 2.0", 0},
+		{"trash_retention_days: null", 0},
 		{"trash_retention_days: 12\nretention: {sessions: 2}", 12},
 		{"store_format: 1\nstorage: .", 30},
 		{"retention: {trash_days: 0}", 0},

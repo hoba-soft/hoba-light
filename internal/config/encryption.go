@@ -1,6 +1,7 @@
 package config
 
 import (
+	"context"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -15,11 +16,14 @@ import (
 )
 
 func ReadPassword() (string, error) {
+	return ReadPasswordContext(context.Background())
+}
+
+func ReadPasswordContext(ctx context.Context) (string, error) {
 	if !term.IsTerminal(int(os.Stdin.Fd())) {
 		return "", errors.New("password input requires a terminal; use HOBALIGHT_PASSWORD for unattended operation")
 	}
-	fmt.Fprint(os.Stderr, "Encryption password: ")
-	b, err := term.ReadPassword(int(os.Stdin.Fd()))
+	b, err := promptPassword(ctx, "Encryption password: ")
 	fmt.Fprintln(os.Stderr)
 	if err == nil && len(b) == 0 {
 		return "", errors.New("password must not be empty")
@@ -106,14 +110,31 @@ func EncryptionRing(provided []string, profile *objectcrypto.Profile) (*objectcr
 
 // ReadObjectPassword allows skipping an unavailable key during partial recovery.
 func ReadObjectPassword(profile objectcrypto.Profile, attempt int) (string, error) {
-	if !term.IsTerminal(int(os.Stdin.Fd())) {
-		return "", errors.New("password input requires a terminal; supply HOBALIGHT_PASSWORD or numbered password variables")
+	return ObjectPasswordPrompt(context.Background())(profile, attempt)
+}
+
+func ObjectPasswordPrompt(ctx context.Context) func(objectcrypto.Profile, int) (string, error) {
+	return func(profile objectcrypto.Profile, attempt int) (string, error) {
+		if !term.IsTerminal(int(os.Stdin.Fd())) {
+			return "", errors.New("password input requires a terminal; supply HOBALIGHT_PASSWORD or numbered password variables")
+		}
+		if attempt > 0 {
+			fmt.Fprintln(os.Stderr, "Password did not match this key.")
+		}
+		b, err := promptPassword(ctx, fmt.Sprintf("Password for key %s (empty to skip): ", profile.Fingerprint))
+		fmt.Fprintln(os.Stderr)
+		return string(b), err
 	}
-	if attempt > 0 {
-		fmt.Fprintln(os.Stderr, "Password did not match this key.")
+}
+
+func promptPassword(ctx context.Context, prompt string) ([]byte, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
-	fmt.Fprintf(os.Stderr, "Password for key %s (empty to skip): ", profile.Fingerprint)
-	b, err := term.ReadPassword(int(os.Stdin.Fd()))
-	fmt.Fprintln(os.Stderr)
-	return string(b), err
+	fd := int(os.Stdin.Fd())
+	if ctx.Done() != nil {
+		return readTerminalPassword(ctx, fd, prompt)
+	}
+	fmt.Fprint(os.Stderr, prompt)
+	return term.ReadPassword(fd)
 }
