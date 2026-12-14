@@ -28,6 +28,9 @@ func TestCalendarNavigation(t *testing.T) {
 	}
 	pages, err := browseCalendar(refs, nil, "2026/12/14/16:02:03")
 	must(t, err)
+	if got := pages[3].baseRows[1].label; got != "16:02:03  note" {
+		t.Fatal(got)
+	}
 	if len(pages) != 4 || pages[3].selected != 1 || !pages[3].day {
 		t.Fatal("wrong session selected")
 	}

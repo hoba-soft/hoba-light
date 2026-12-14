@@ -105,11 +105,7 @@ func browseParent(name string) string {
 }
 
 func browseSessionLabel(ref Reference) string {
-	label := sessionTime(ref)
-	if _, clock, ok := strings.Cut(label, " "); ok {
-		label = clock
-	}
-	label += commentSuffix(ref.Comment)
+	label := path.Base(browseDatePath(ref)) + commentSuffix(ref.Comment)
 	switch ref.Status {
 	case sessionFailed:
 		label += "  [failed]"
@@ -611,7 +607,11 @@ func (s *Agent) browse(parent context.Context, input *os.File, output *os.File, 
 				label = "[base] " + label
 			}
 			if hash != "" {
-				label = browseRightLabel(label, hash, contentWidth-runewidth.StringWidth(cursor))
+				available := contentWidth - runewidth.StringWidth(cursor)
+				if row.session != nil {
+					label = displayClip(label, max(0, available-runewidth.StringWidth(hash)-2))
+				}
+				label = browseRightLabel(label, hash, available)
 			}
 			line(cursor + label)
 			usedRows++

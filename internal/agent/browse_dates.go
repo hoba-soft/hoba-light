@@ -30,7 +30,6 @@ func browseCalendar(refs []Reference, sources map[string][]string, start string)
 				child = &browsePage{calendarLevel: true, title: "Sessions  " + key, baseRows: []browseRow{}, day: end == 10}
 				groups[key] = child
 				page.baseRows = append(page.baseRows, browseRow{label: path.Base(key) + "/", calendar: child})
-
 			}
 			page = child
 		}
