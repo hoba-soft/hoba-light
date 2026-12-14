@@ -1,5 +1,12 @@
 # Hoba Light changelog
 
+## 1.10.0
+
+- Separate keyboard input, navigation and terminal rendering in `hl browse`.
+  Report output and terminal cleanup failures. Reuse unchanged rows between keys.
+  New regression tests cover calendar navigation, filtering, search,
+  comparison and restore. Commands, shortcuts and backup formats stay the same.
+
 ## 1.9.0 (2026-12-14)
 
 - Browse sessions by local year, month, day and time. Open a date directly

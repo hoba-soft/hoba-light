@@ -25,13 +25,12 @@ func TestBrowseHeaderDoesNotDecodeFileListing(t *testing.T) {
 }
 
 func TestBrowseCombinedTreeDisplaysOriginalRoots(t *testing.T) {
-	tree := newBrowseTree()
-	tree.combined = true
+	tree := newBrowseTree(true)
 	tree.add([]browseFile{
 		{treePath: "root/Users/example/file.txt"},
 		{treePath: "drive/C/Users/example/file.txt"},
 		{treePath: "drive/D/Documents/file.txt"},
-	}, true)
+	})
 	page := &browsePage{tree: tree}
 	page.refresh()
 	want := []string{"/", `C:\`, `D:\`}
@@ -69,10 +68,10 @@ func TestBrowseTreeStreamsSessionsAndCombinesFileVersions(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	updates := s.streamBrowseTree(ctx, refs)
-	tree := newBrowseTree()
+	tree := newBrowseTree(true)
 	first := <-updates
 	must(t, first.err)
-	tree.add(first.files, true)
+	tree.add(first.files)
 	name, err := model.TreePath(portable(file))
 	must(t, err)
 	if len(tree.versions[name]) != 1 || tree.versions[name][0].ref.Session != newer {
@@ -83,7 +82,7 @@ func TestBrowseTreeStreamsSessionsAndCombinesFileVersions(t *testing.T) {
 	selected := page.rows[page.selected].file
 	second := <-updates
 	must(t, second.err)
-	tree.add(second.files, true)
+	tree.add(second.files)
 	page.refresh()
 	if len(tree.versions[name]) != 2 || page.rows[page.selected].file != selected {
 		t.Fatal("progressive update lost a version or moved the selected row")

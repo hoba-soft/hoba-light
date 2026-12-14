@@ -8,7 +8,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 	"time"
 )
@@ -130,14 +129,7 @@ func (s *Agent) agentReferences(stats map[string]tableStats) ([]Reference, error
 			s.sessionListings[id] = ref
 		}
 	}
-	sort.Slice(refs, func(i, j int) bool {
-		a, _ := time.Parse(time.RFC3339Nano, refs[i].Started)
-		b, _ := time.Parse(time.RFC3339Nano, refs[j].Started)
-		if a.Equal(b) {
-			return refs[i].Session < refs[j].Session
-		}
-		return a.After(b)
-	})
+	sortReferences(refs)
 	return refs, nil
 }
 func (s *Agent) resolveAgent(prefix, kinds string) (string, error) {
