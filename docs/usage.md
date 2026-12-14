@@ -288,12 +288,22 @@ structured JSON. Paths refer to the machine running the agent.
 
 | Tool | Operation |
 | --- | --- |
-| `backup`, `backup_status` | Start a backup and poll its run ID for progress and the resulting session ID. Omit `source` to back up every configured source in one session. |
+| `backup`, `backup_status` | Start a backup and poll its run ID, or set `wait` to wait for the result. Omit `source` to back up every configured source in one session. |
 | `list_sessions`, `list_files` | List sessions by time or files by session and optional path. |
 | `find`, `file_history` | Search filenames and session comments, or list versions of a file. |
 | `read_file`, `diff` | Read a file version by byte ranges or compare two versions, directories or sessions. |
 | `restore` | Restore a session, directory or file to a local destination. |
 | `info`, `refresh` | Inspect agent settings or rebuild its local session cache. |
+
+By default `backup` returns immediately with a `run_id`. Pass
+`{"wait": true}` to receive the final `backup_status` response in the same call.
+Check `status` and `error` even when a session was saved. Clients that supply
+`_meta.progressToken` receive progress notifications while waiting.
+
+Use `{"wait": true, "timeout": 30}` to wait up to 30 seconds. If the response
+still says `running`, the backup continues. Poll `backup_status` with the
+returned `run_id`. Omit `timeout` or set it to zero for no server-side wait
+limit. Client timeouts still apply.
 
 Only one MCP backup runs at a time per process. Run IDs are local to that
 process. Disconnecting cancels an active backup. If the session was already

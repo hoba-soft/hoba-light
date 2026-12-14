@@ -91,7 +91,14 @@ func (*mcpOutput) Close() error { return nil }
 
 func (a *agentMCP) server() *mcp.Server {
 	server := mcp.NewServer(&mcp.Implementation{Name: "hobalight-agent", Version: Version()}, nil)
-	addAgentTool(server, "backup", "Start a backup of the configured sources or a single specified path. Poll backup_status with the returned run ID.", false, a.backup)
+	destructive := false
+	mcp.AddTool(server, &mcp.Tool{
+		Name: "backup", Description: "Back up configured sources or one path. Set wait=true to wait for completion. If still running, poll backup_status with run_id.",
+		Annotations: &mcp.ToolAnnotations{DestructiveHint: &destructive},
+	}, func(ctx context.Context, req *mcp.CallToolRequest, args mcpBackupArgs) (*mcp.CallToolResult, mcpBackupStatus, error) {
+		status, err := a.backup(ctx, req, args)
+		return nil, status, err
+	})
 	addAgentTool(server, "backup_status", "Get backup progress and the resulting session ID and source outcomes.", true, a.backupStatus)
 	addAgentTool(server, "list_sessions", "List backup sessions from newest to oldest.", true, agentTool(a, listMCPSessions))
 	addAgentTool(server, "list_files", "List paths and file IDs in a backup session, optionally below a directory.", true, agentTool(a, listMCPFiles))
