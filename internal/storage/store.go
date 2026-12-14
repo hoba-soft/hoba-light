@@ -1,19 +1,21 @@
 package storage
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 
 	"gopkg.in/yaml.v3"
 )
 
-// storeMarker identifies an initialized store. Commands refuse to run without
-// it, so an unmounted drive or a mistyped path is never treated as a new store.
+// Repository identity stays with the objects, even when a client uses a remote config.
 const (
-	storeMarker = "store.yaml"
-	storeFormat = 1
+	storeMarker       = "hobalight.conf"
+	legacyStoreMarker = "store.yaml"
+	storeFormat       = 1
 	// A pending marker must also be rejected by readers that predate initialization recovery.
 	initializingStoreFormat = -1
 )
@@ -54,18 +56,50 @@ func openStore(root string) (*Storage, error) {
 }
 
 func readStoreInfo(root string) (storeInfo, error) {
-	var info storeInfo
-	b, err := readPublishedFile(filepath.Join(root, storeMarker))
-	if errors.Is(err, os.ErrNotExist) {
-		return info, err
+	// Read the transient claim first. A concurrent opener may publish the
+	// final config and remove its claim between these reads.
+	pending, pendingErr := readPublishedFile(filepath.Join(root, storeInitStage, pendingMarker))
+	if pendingErr != nil && !errors.Is(pendingErr, os.ErrNotExist) {
+		return storeInfo{}, pendingErr
 	}
-	if err != nil {
-		return info, fmt.Errorf("storage %s is not available: %w", root, err)
+	legacy, err := readPublishedFile(filepath.Join(root, legacyStoreMarker))
+	if err == nil {
+		var old storeInfo
+		if err := yaml.Unmarshal(legacy, &old); err != nil {
+			return storeInfo{}, fmt.Errorf("read legacy store marker: %w", err)
+		}
+		return old, nil
 	}
-	if err = yaml.Unmarshal(b, &info); err != nil {
-		return info, fmt.Errorf("storage %s: %s: %w", root, storeMarker, err)
+	if !errors.Is(err, os.ErrNotExist) {
+		return storeInfo{}, err
 	}
-	return info, nil
+	data, err := readPublishedFile(filepath.Join(root, storeMarker))
+	if err == nil {
+		var header struct {
+			Format *int `yaml:"store_format"`
+		}
+		decoder := yaml.NewDecoder(bytes.NewReader(data))
+		if err := decoder.Decode(&header); err != nil && !errors.Is(err, io.EOF) {
+			return storeInfo{}, fmt.Errorf("storage %s: %s: %w", root, storeMarker, err)
+		}
+		var extra yaml.Node
+		if err := decoder.Decode(&extra); !errors.Is(err, io.EOF) {
+			return storeInfo{}, fmt.Errorf("storage %s: expected a single YAML document", root)
+		}
+		if header.Format != nil {
+			return storeInfo{Format: *header.Format}, nil
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return storeInfo{}, err
+	}
+	if pendingErr == nil {
+		var info storeInfo
+		if err := yaml.Unmarshal(pending, &info); err != nil || !info.pending() {
+			return storeInfo{}, errors.New("invalid storage initialization claim")
+		}
+		return info, nil
+	}
+	return storeInfo{}, os.ErrNotExist
 }
 
 func readStore(root string) (*Storage, error) {

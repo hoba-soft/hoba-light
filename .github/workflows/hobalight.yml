@@ -2,7 +2,7 @@ name: hoba-light
 
 on:
   push:
-    branches: [release/next]
+    branches: [next]
   pull_request:
     branches: [main]
   workflow_dispatch:

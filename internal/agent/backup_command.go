@@ -108,7 +108,7 @@ func (s *Agent) runBackup(dirs []config.Source, explicit, comment string, output
 	if err != nil {
 		return savedBackup{}, err
 	}
-	lf, err := s.backupLog()
+	lf, err := s.backupLog(time.Now())
 	if err != nil {
 		return savedBackup{}, err
 	}

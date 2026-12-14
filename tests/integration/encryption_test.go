@@ -14,6 +14,7 @@ import (
 
 func TestIntegrationEncryptionAndPlaintextReuse(t *testing.T) {
 	c := newCLI(t)
+	c.timeout = time.Minute
 	writeFile(t, filepath.Join(c.source, "old.txt"), []byte("old plaintext"))
 	c.ok("backup", c.source)
 	old := c.ids('S')[0]

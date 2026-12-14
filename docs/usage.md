@@ -270,7 +270,16 @@ All commands share `hobalight.conf`. Backup logs go to `logs/` and the session
 cache goes to `sessions/<endpoint-hash>/` beside the config. New sessions and
 logs record the client name and version. Run `hl refresh` to rebuild the cache
 after upgrading. Previous logs remain in `agent-logs/` until moved.
-The storage marker `store.yaml` records the repository format. Leave it in place.
+Log names use local time, the client executable and the command, for example
+`2026-12-14_17-43-17_hl_backup.log`. A second log in the same second gets
+the suffix `_2`. Timestamps inside the log use UTC.
+
+New repositories record `store_format: 1` in the repository root's
+`hobalight.conf`. Keep this field when editing settings. With `storage: .`,
+this is the same file that holds your preferences. For a separate disk
+or server, the format stays with the objects. Existing repositories with
+`store.yaml` continue to work. Earlier clients require that file and cannot
+read the new setting.
 
 Commands print results and exit. `view --mode auto|text|hex` prints file content
 to stdout without reading keyboard input; use a shell pager if needed.

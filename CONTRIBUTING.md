@@ -50,7 +50,7 @@ Output goes to `dist/`. Use `--archive-only` to build archives for other systems
 Linux installers need nFPM 2.47.0. macOS installers need `pkgbuild` and
 `productbuild` on macOS. Windows MSI builds need .NET and WiX 5.0.2 on Windows.
 
-Develop Hoba Light in this repository. Pushes to `release/next` and pull
+Develop Hoba Light in this repository. Pushes to `next` and pull
 requests targeting `main` run the full checks on six platforms. Each job tests
 the code, builds packages and verifies installation, upgrade and removal.
 To publish, run the workflow manually on `main` with `publish` enabled.

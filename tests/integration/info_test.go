@@ -106,7 +106,7 @@ func TestSharedClientState(t *testing.T) {
 		found := false
 		for _, log := range logs {
 			data := string(readFile(t, log))
-			if strings.Contains(data, "session="+id) && strings.Contains(data, "client="+session.Client+" version="+session.Version) {
+			if strings.HasSuffix(log, "_"+session.Client+"_backup.log") && strings.Contains(data, "session="+id) && strings.Contains(data, "client="+session.Client+" version="+session.Version) {
 				found = true
 			}
 		}

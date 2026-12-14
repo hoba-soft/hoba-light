@@ -49,7 +49,7 @@ saved backup. Storage reads session objects directly, independently of the cache
 ## Format
 
 ```text
-store.yaml                      store format
+hobalight.conf                  store_format (legacy stores use store.yaml)
 objects/<first two hash chars>/<hash>B
 objects/<first two hash chars>/<hash>F
 objects/<first two hash chars>/<hash>S

@@ -25,7 +25,7 @@ func printInfo(name string, c config.Config, out io.Writer) error {
 	fmt.Fprintf(out, "  config: %q\n", c.Path)
 	fmt.Fprintf(out, "\nEffective settings:\n  storage: %q\n  trash_retention_days: %d\n  retention: {days: %d, sessions: %d}\n", c.Storage, c.TrashRetentionDays, c.Retention.Days, c.Retention.Sessions)
 	fmt.Fprintln(out, "\nStorage paths:")
-	for _, name := range []string{storeMarker, "objects", "trash"} {
+	for _, name := range []string{"objects", "trash"} {
 		fmt.Fprintf(out, "  %s: %q\n", name, filepath.Join(c.Storage, name))
 	}
 	fmt.Fprintf(out, "  restore_default: %q\n", filepath.Join(cwd, "hobalight_restore"))
@@ -35,7 +35,7 @@ func printInfo(name string, c config.Config, out io.Writer) error {
 	} else if err != nil {
 		return err
 	}
-	if _, err := os.Stat(filepath.Join(c.Storage, storeMarker)); errors.Is(err, os.ErrNotExist) {
+	if _, err := readStoreInfo(c.Storage); errors.Is(err, os.ErrNotExist) {
 		fmt.Fprintln(out, "\nStorage: not initialized")
 		return nil
 	}
