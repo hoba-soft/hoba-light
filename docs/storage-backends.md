@@ -2,24 +2,22 @@
 
 ## Components and transports
 
-`hobalight-agent` runs source scanning, backup, restore, listing and history.
-`hobalight-storage` owns object files, deletion, retention, GC and integrity
-checks. Their packages do not import one another. Both use `model` for the
-object schema, `objectapi` for the wire protocol and `config` for shared settings. The combined `hobalight` command joins both components in one process. For a
-local path, it serves the object API over an in-memory pipe.
+The agent handles backup, restore and queries. Storage owns object files,
+deletion, retention, GC and integrity checks. Their packages do not import
+one another. The installed `hl` command composes both. The portable archive
+also includes separate commands for testing the component boundaries.
 
-Both commands connect to an existing `http://` or `https://` storage URL.
-The separate agent requires a URL.
+Both `hl` and `hobalight-agent` use the same local pipe or HTTP(S) transport.
 URL base paths are supported. A standalone server:
 
 ```sh
-hobalight-storage --storage /path/to/repository serve --listen 127.0.0.1:55000
+hl --storage /path/to/repository serve --listen 127.0.0.1:55000
 ```
 
 The listener accepts only loopback addresses. TLS and external access require a
 separately configured proxy; the built-in server has no authentication or TLS.
 The standalone HTTP server runs until interrupted. The in-memory pipe runs
-inside the combined executable for the lifetime of its command.
+inside the client process for the lifetime of its command.
 
 | Request | Result |
 | --- | --- |
@@ -41,13 +39,12 @@ A server started during maintenance retries acquiring its guard on later request
 use this API. The agent uses the API for `browse` and its MCP tools.
 `verify --repair` only uses valid copies in storage trash, never source files.
 
-Session listing files belong exclusively to the agent, under
-`agent/sessions/<endpoint-hash>/` beside its config. Cache filenames use full session
-IDs. Backups and queries populate the cache; `hobalight-agent refresh` rebuilds it
-through the object API and removes entries for deleted sessions. Listing always
-consults the API for active session IDs. Cache write failures do not fail a saved
-backup. Storage neither reads nor writes these files, including any legacy
-`sessions/` directory. Agent logs live in `agent-logs/` beside its config.
+All entry points use `hobalight.conf`. Client logs live in `logs/` and
+session listings in `sessions/<endpoint-hash>/` beside the config. The
+endpoint hash keeps different repositories separate. Cache filenames use
+full session IDs. Listing always checks active IDs through the object API.
+Run `hl refresh` to rebuild the cache. Cache write failures do not fail a
+saved backup. Storage reads session objects directly, independently of the cache.
 
 ## Format
 

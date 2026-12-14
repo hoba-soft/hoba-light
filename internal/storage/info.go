@@ -8,9 +8,11 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/hoba-soft/hoba-light/internal/config"
 )
 
-func printInfo(c Options, out io.Writer) error {
+func printInfo(name string, c config.Config, out io.Writer) error {
 	cwd, err := os.Getwd()
 	if err != nil {
 		return err
@@ -19,24 +21,25 @@ func printInfo(c Options, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(out, "hobalight-storage %s %s\n\nPaths:\n  executable: %q\n  working_directory: %q\n", Version(), Platform(), binary, cwd)
-	fmt.Fprintf(out, "\nEffective settings:\n  storage: %q\n  trash_retention_days: %d\n  retention: {days: %d, sessions: %d}\n", c.Path, c.TrashRetentionDays, c.Retention.Days, c.Retention.Sessions)
+	fmt.Fprintf(out, "%s %s %s\n\nPaths:\n  executable: %q\n  working_directory: %q\n", name, Version(), Platform(), binary, cwd)
+	fmt.Fprintf(out, "  config: %q\n", c.Path)
+	fmt.Fprintf(out, "\nEffective settings:\n  storage: %q\n  trash_retention_days: %d\n  retention: {days: %d, sessions: %d}\n", c.Storage, c.TrashRetentionDays, c.Retention.Days, c.Retention.Sessions)
 	fmt.Fprintln(out, "\nStorage paths:")
 	for _, name := range []string{storeMarker, "objects", "trash"} {
-		fmt.Fprintf(out, "  %s: %q\n", name, filepath.Join(c.Path, name))
+		fmt.Fprintf(out, "  %s: %q\n", name, filepath.Join(c.Storage, name))
 	}
 	fmt.Fprintf(out, "  restore_default: %q\n", filepath.Join(cwd, "hobalight_restore"))
-	if _, err := os.Stat(c.Path); errors.Is(err, os.ErrNotExist) {
+	if _, err := os.Stat(c.Storage); errors.Is(err, os.ErrNotExist) {
 		fmt.Fprintln(out, "\nStorage: not created or unavailable")
 		return nil
 	} else if err != nil {
 		return err
 	}
-	if _, err := os.Stat(filepath.Join(c.Path, storeMarker)); errors.Is(err, os.ErrNotExist) {
+	if _, err := os.Stat(filepath.Join(c.Storage, storeMarker)); errors.Is(err, os.ErrNotExist) {
 		fmt.Fprintln(out, "\nStorage: not initialized")
 		return nil
 	}
-	s, err := readStore(c.Path)
+	s, err := readStore(c.Storage)
 	if err != nil {
 		return err
 	}

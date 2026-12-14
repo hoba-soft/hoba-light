@@ -333,5 +333,5 @@ func cliLocalSessionStart(t *testing.T, value string) string {
 
 func (c *cliTest) cacheDir() string {
 	sum := sha256.Sum256([]byte(c.storage))
-	return filepath.Join(c.root, "home", ".hobalight", "agent", "sessions", hex.EncodeToString(sum[:]))
+	return filepath.Join(c.root, "home", ".hobalight", "sessions", hex.EncodeToString(sum[:]))
 }

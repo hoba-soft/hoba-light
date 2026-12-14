@@ -114,6 +114,7 @@ func (s *Agent) runBackup(dirs []config.Source, explicit, comment string, output
 	}
 	defer lf.Close()
 	s.logger = log.New(lf, "", log.Ldate|log.Ltime|log.Lmicroseconds|log.LUTC)
+	s.logger.Printf("client=%s version=%s platform=%s", s.clientName, Version(), Platform())
 	if len(dirs) == 1 {
 		dir := dirs[0]
 		return s.backupOne(dir, comment, output, status, progress, writers[0])
@@ -166,6 +167,7 @@ func (s *Agent) backupRun(dirs []config.Source, comment string, output, status i
 		Directory: model.SourcesDirectory,
 		Started:   timestamp(time.Now()),
 		Comment:   comment,
+		Client:    s.clientName,
 		Version:   Version(),
 		Platform:  Platform(),
 		Files:     []string{},

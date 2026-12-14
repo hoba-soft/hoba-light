@@ -13,6 +13,7 @@ type storageReader = objectapi.Reader
 // Transport is selected by the executable that hosts the agent.
 type Transport struct {
 	Name    string
+	Client  string
 	Source  sourceplugin.Connect
 	Connect func(ctx context.Context, endpoint string) (client *objectapi.Client, localRoot string, close func() error, err error)
 }

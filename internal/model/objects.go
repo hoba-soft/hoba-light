@@ -19,6 +19,7 @@ type SessionSource struct {
 }
 
 type Session struct {
+	Client  string `yaml:"client,omitempty"`
 	Comment string `yaml:"comment,omitempty"`
 	Status  string `yaml:"status,omitempty"`
 	// Source identifies a single-file backup; Directory remains the restore root.
@@ -41,6 +42,8 @@ type ReferenceFile struct {
 const ReferenceFormat = 1
 
 type Reference struct {
+	Client    string   `yaml:"client,omitempty"`
+	Version   string   `yaml:"version,omitempty"`
 	Comment   string   `yaml:"comment,omitempty"`
 	Status    string   `yaml:"status,omitempty"`
 	Errors    []string `yaml:"errors,omitempty"`

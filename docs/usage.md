@@ -1,21 +1,21 @@
 # Usage
 
-Use `hobalight` for backups, restores and local maintenance. Run `hobalight --help` for commands and options.
+Use `hl` for backups, restores and local maintenance. Run `hl --help` for commands and options.
 
 ## Start
 
 ```sh
-hobalight /path/to/documents
-hobalight list
+hl /path/to/documents
+hl list
 ```
 
 The first command backs up a directory. The second lists saved backups.
 
-Use `hobalight backup <file>` or `hobalight <file>` to back up a single file.
+Use `hl backup <file>` or `hl <file>` to back up a single file.
 Restoring its session places the file in the destination under its original name.
 
-Add a session comment with `hobalight backup --comment "Before upgrade" <path>`.
-The short form is `hobalight -c "Before upgrade" <path>`.
+Add a session comment with `hl backup --comment "Before upgrade" <path>`.
+The short form is `hl -c "Before upgrade" <path>`.
 Comments appear in `list`; `find <text>` also matches comments.
 
 One backup invocation creates one session. A run with multiple configured
@@ -25,7 +25,7 @@ Single-source sessions keep paths relative to the original directory.
 Combined sessions use `root/` for Unix paths, `drive/C/` for Windows drives
 and `unc/` for Windows network paths. Existing sessions keep their layout.
 
-Run `hobalight browse` for sessions from newest to oldest. Press Enter
+Run `hl browse` for sessions from newest to oldest. Press Enter
 to open a session and Tab to switch to the combined file tree. The tree fills
 in as sessions load. In a session, select a file. In the combined tree, open
 a file and select a version. Press Enter to preview it, `r` to restore it,
@@ -74,7 +74,7 @@ the results, and Left returns to the previous list. Existing list filters do not
 restrict the search or change which session is retained.
 Encrypted data uses passwords from the environment first and prompts in the
 terminal when needed. Set passwords before opening the combined tree with Tab.
-Use `hobalight ./list` for a directory named `list`; command names take priority.
+Use `hl ./list` for a directory named `list`; command names take priority.
 
 Encryption is optional. Empty directories and file permissions are not saved.
 Sessions store `completed`, `completed_with_errors`, or `failed`.
@@ -104,17 +104,16 @@ exclude:
 ```
 
 `storage` also accepts an `http://` or `https://` URL implementing the object API.
-The combined `hobalight` command serves local storage over in-memory pipes.
-The separate agent requires an HTTP(S) URL. Maintenance
+For a local path, `hl` runs storage in the same process. Maintenance
 commands (`delete`, `verify`, `gc`) need a local path on the storage host.
 
 Relative storage and configured source paths use the config's directory.
 Command paths use the working directory. Use `/` in Windows YAML paths.
 
-Use `hobalight --config /path/to/hobalight.conf <command>` for another config.
+Use `hl --config /path/to/hobalight.conf <command>` for another config.
 A `hobalight.conf` beside the executable also takes priority over the home config.
-`hobalight info` shows the config path, storage endpoint and transport.
-Use `hobalight storage-info` for local repository settings,
+`hl info` shows the config path, storage endpoint and transport.
+Use `hl storage-info` for local repository settings,
 locks and disk usage.
 
 Settings can also be set with `HOBALIGHT_CONFIG`, `HOBALIGHT_STORAGE`,
@@ -124,8 +123,8 @@ Settings can also be set with `HOBALIGHT_CONFIG`, `HOBALIGHT_STORAGE`,
 ## Backup
 
 ```sh
-hobalight backup                # all configured files and directories
-hobalight --exclude '*.log' /path/to/documents
+hl backup                # all configured files and directories
+hl --exclude '*.log' /path/to/documents
 ```
 
 Backup processes files as it finds them, up to the configured `workers` limit.
@@ -191,16 +190,16 @@ search and comparison can still scan multiple sessions.
 ## Find and restore
 
 ```sh
-hobalight list
-hobalight find report
-hobalight history /path/to/documents/report.pdf
-hobalight restore <session>
-hobalight restore <session> Documents/report.pdf
-hobalight restore-to <session> . /path/to/recovery
+hl list
+hl find report
+hl history /path/to/documents/report.pdf
+hl restore <session>
+hl restore <session> Documents/report.pdf
+hl restore-to <session> . /path/to/recovery
 ```
 
 Use a session hash from `list`; at least eight unique characters are enough.
-Use `hobalight list <session>` for paths. Single-source sessions
+Use `hl list <session>` for paths. Single-source sessions
 use paths relative to their source and combined sessions use the roots shown
 above.
 The default restore folder is `./hobalight_restore/<short-hash>/`.
@@ -210,23 +209,23 @@ restore copies into an exclusively created destination. Errors and cancellation
 remove incomplete output, but a process crash can leave a partial file.
 Remove that partial file before retrying.
 
-Use `hobalight view <file-hash>` to print saved content and
-`hobalight diff <old-session> <new-session>` to compare backups.
-Use `hobalight diff <old-session> <old-path> <new-session> <new-path>`
+Use `hl view <file-hash>` to print saved content and
+`hl diff <old-session> <new-session>` to compare backups.
+Use `hl diff <old-session> <old-path> <new-session> <new-path>`
 for two directories or two files. Repeat the session ID for the same backup.
 
 ## Check and clean up
 
 ```sh
-hobalight verify
-hobalight verify --repair
-hobalight refresh
-hobalight delete <session>
-hobalight gc --dry-run
-hobalight gc
+hl verify
+hl verify --repair
+hl refresh
+hl delete <session>
+hl gc --dry-run
+hl gc
 ```
 
-`verify` checks saved data. `--repair` looks for valid copies in storage trash. It never reads original source files. `hobalight refresh` rebuilds the agent’s local session cache.
+`verify` checks saved data. `--repair` looks for valid copies in storage trash. It never reads original source files. `hl refresh` rebuilds the agent’s local session cache.
 
 Deletion asks for confirmation and moves data to trash. `gc` collects unused
 data and permanently removes trash older than `trash_retention_days` (default 30).
@@ -237,14 +236,14 @@ Errors show its path. Remove it only after checking that the related process
 has stopped.
 
 Filter sessions by their creation day in local time with `--date YYYY-MM-DD` on
-`list`, `find`, `history` or `browse`. For example, `hobalight list --date 2026-11-07`.
+`list`, `find`, `history` or `browse`. For example, `hl list --date 2026-11-07`.
 File modification dates do not affect this filter. Stored timestamps and logs
 stay in UTC; display and date filtering use the computer's local time zone.
 
 Optional session retention is applied only by `gc` (also shown by `gc --dry-run`):
 
 ```sh
-hobalight --retention-days 30 --retention-sessions 10 gc --dry-run
+hl --retention-days 30 --retention-sessions 10 gc --dry-run
 ```
 
 The standalone storage command accepts flags and environment variables.
@@ -264,12 +263,14 @@ available for `verify --repair`.
 
 ## Connecting to storage
 
-Use a local path or an HTTP(S) URL with `hobalight`. The separate
-`hobalight-agent` requires an HTTP(S) URL.
-When running separate processes, start the server independently and set
+Run `hl serve --listen 127.0.0.1:55000` with a local storage path. On the client, set
 `storage: http://127.0.0.1:55000` in the agent configuration.
 See [storage design](storage-backends.md) for the server command.
-Agent logs are saved in `agent-logs/` beside the selected config.
+All commands share `hobalight.conf`. Backup logs go to `logs/` and the session
+cache goes to `sessions/<endpoint-hash>/` beside the config. New sessions and
+logs record the client name and version. Run `hl refresh` to rebuild the cache
+after upgrading. Previous logs remain in `agent-logs/` until moved.
+The storage marker `store.yaml` records the repository format. Leave it in place.
 
 Commands print results and exit. `view --mode auto|text|hex` prints file content
 to stdout without reading keyboard input; use a shell pager if needed.
@@ -280,7 +281,7 @@ Configure the MCP client to launch the agent over stdio. Use the absolute
 binary and configuration paths:
 
 ```sh
-/path/to/hobalight --config /path/to/hobalight.conf mcp
+/path/to/hl --config /path/to/hobalight.conf mcp
 ```
 
 The server uses the configured storage and transport. Tool output is

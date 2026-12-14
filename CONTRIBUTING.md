@@ -9,7 +9,7 @@ go vet ./...
 GODEBUG=fips140=only go test -tags hoba_fips -race -count=1 ./...
 ```
 
-With Go Task installed, `task build` builds all three commands and `task check` runs
+With Go Task installed, `task build` builds all four commands and `task check` runs
 all checks. Windows ARM64 tests run without the unsupported race detector.
 Integration tests build and run the real CLI with temporary data.
 
@@ -41,6 +41,10 @@ See [storage design](docs/storage-backends.md) for the backend contract.
 ```sh
 go run ./tools/package --version 1.1.0 --os linux --arch amd64
 ```
+
+Installers ship only `hl` or `hl.exe`. Portable archives include `hobalight`,
+the three component binaries and documentation. When updating the Homebrew tap
+for a release, install only `hobalight` as `hl`.
 
 Output goes to `dist/`. Use `--archive-only` to build archives for other systems.
 Linux installers need nFPM 2.47.0. macOS installers need `pkgbuild` and

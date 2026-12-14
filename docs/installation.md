@@ -4,16 +4,9 @@ Download a package from this repository's Releases.
 Choose `amd64` for Intel/AMD or `arm64` for ARM, including Apple Silicon.
 Checksums are in `SHA256SUMS`. Packages are unsigned; macOS packages are not notarized.
 
-## Upgrade from a single executable
-
-Packages include `hobalight`, a single executable for backup, restore and
-storage maintenance. It runs local storage in the same process and
-communicates over an in-memory pipe. Use `hobalight storage-info` for storage settings.
-The `backup --force` option has been removed.
-
-The separate `hobalight-agent` and `hobalight-storage` commands are also available.
-Keep `hobalight-plugin-fs` beside `hobalight-agent` for backups.
-The combined `hobalight` binary includes the filesystem plugin.
+Installers provide one executable, `hl` (`hl.exe` on Windows). Run `hl --help`
+for commands, including `hl serve` for the HTTP storage server. Update scripts
+that invoke `hobalight` to use `hl`.
 
 Current versions read older sessions. Before downgrading, check the target
 version's support for combined sessions and chunked file metadata. Releases
@@ -28,18 +21,17 @@ brew install hoba-soft/tap/hoba-light
 brew upgrade hoba-soft/tap/hoba-light
 ```
 
-Homebrew also installs `hl` as a shortcut for `hobalight`.
+Run `hl --version` to check the installed version.
 
 ### Release package
 
 Open the `.pkg` file. Install a newer package the same way to update.
-Commands are installed in `/usr/local/bin`.
+The package installs `/usr/local/bin/hl`.
 
 To uninstall:
 
 ```sh
-sudo rm /usr/local/bin/hobalight /usr/local/bin/hobalight-agent /usr/local/bin/hobalight-storage /usr/local/bin/hobalight-plugin-fs
-sudo rm -rf /usr/local/share/doc/hobalight
+sudo rm /usr/local/bin/hl
 sudo pkgutil --forget com.hoba-soft.hobalight
 ```
 
@@ -66,13 +58,17 @@ Remove with `sudo dnf remove hoba-light`.
 
 ## Windows
 
-Open the `.msi` file, then open a new terminal to use `hobalight`.
-Commands are installed in `%ProgramFiles%\hobalight` and added to PATH.
+Open the `.msi` file, then open a new terminal to use `hl`.
+The installer adds `%ProgramFiles%\hobalight` to PATH.
 Install a newer MSI to update. Uninstall through Windows Settings.
 
 ## Archives
 
-Extract the `.tar.gz` or `.zip`. The `hobalight` executable can run on its own.
+Extract the `.tar.gz` or `.zip`. Use `hobalight` in place of `hl` in examples.
+It runs on its own. The archive also includes documentation and three
+component binaries. Keep `hobalight-plugin-fs` beside `hobalight-agent`
+when testing the separate agent. Start the server with `hobalight serve`
+or `hobalight-storage serve`.
 For a separately running server, configure `hobalight` or `hobalight-agent` with its HTTP(S) URL.
 Update by replacing the executables.
 

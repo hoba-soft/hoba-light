@@ -9,41 +9,27 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
-	"strconv"
 	"syscall"
 
 	cfg "github.com/hoba-soft/hoba-light/internal/config"
 	"github.com/hoba-soft/hoba-light/internal/objectapi"
-	"gopkg.in/yaml.v3"
 )
 
-// Options are storage settings supplied by the caller, without a config file.
-type Options struct {
-	Path               string
-	TrashRetentionDays int
-	Retention          Retention
-}
+func Run(args []string) error { return RunAs(args, "hobalight-storage") }
 
-func Run(args []string) error {
-	return run(args, Options{TrashRetentionDays: defaultTrashRetentionDays}, true)
-}
-
-// RunWithDefaults uses the caller's resolved settings and accepts explicit CLI overrides.
-func RunWithDefaults(args []string, defaults Options) error {
-	return run(args, defaults, false)
-}
-
-func run(args []string, defaults Options, readEnv bool) error {
-	flags := flag.NewFlagSet("hobalight-storage", flag.ContinueOnError)
-	path := flags.String("storage", defaults.Path, "Local repository path (HOBALIGHT_STORAGE)")
-	trashDays := flags.Int("trash-retention-days", defaults.TrashRetentionDays, "Days to keep objects in trash (HOBALIGHT_TRASH_RETENTION_DAYS)")
-	days := flags.Int("retention-days", defaults.Retention.Days, "Keep sessions within this many days (0 disables)")
-	sessions := flags.Int("retention-sessions", defaults.Retention.Sessions, "Keep this many newest sessions per status (0 disables)")
+// RunAs shares configuration and command handling with the combined CLI.
+func RunAs(args []string, name string) error {
+	flags := flag.NewFlagSet(name, flag.ContinueOnError)
+	configPath := flags.String("config", os.Getenv("HOBALIGHT_CONFIG"), "Shared hobalight.conf path")
+	path := flags.String("storage", "", "Local repository path (HOBALIGHT_STORAGE)")
+	trashDays := flags.Int("trash-retention-days", defaultTrashRetentionDays, "Days to keep objects in trash")
+	days := flags.Int("retention-days", 0, "Days of session history to keep")
+	sessions := flags.Int("retention-sessions", 0, "Newest sessions to keep per status")
 	askPassword := flags.Bool("ask-password", false, "Read encryption password without echo")
 	help := flags.Bool("help", false, "Show help")
 	version := flags.Bool("version", false, "Show version")
 	flags.Usage = func() {
-		fmt.Fprintln(flags.Output(), "Usage: hobalight-storage [--storage path] [--trash-retention-days n] [--retention-days n] [--retention-sessions n] <serve|info|delete|verify|gc|reencrypt>\nserve [--listen 127.0.0.1:port]")
+		fmt.Fprintln(flags.Output(), "Usage:", name, "[--config file] [--storage path] [--trash-retention-days n] [--retention-days n] [--retention-sessions n] <serve|info|delete|verify|gc|reencrypt>\nserve [--listen 127.0.0.1:port]")
 	}
 	if err := flags.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -56,7 +42,7 @@ func run(args []string, defaults Options, readEnv bool) error {
 		return nil
 	}
 	if *version {
-		fmt.Println("hobalight-storage", Version(), Platform())
+		fmt.Println(name, Version(), Platform())
 		return nil
 	}
 	args = flags.Args()
@@ -64,7 +50,7 @@ func run(args []string, defaults Options, readEnv bool) error {
 		flags.Usage()
 		return nil
 	}
-	if PrintCommandHelp(os.Stdout, "hobalight-storage", args) {
+	if PrintCommandHelp(os.Stdout, name, args) {
 		return nil
 	}
 	var serve serveOptions
@@ -80,33 +66,32 @@ func run(args []string, defaults Options, readEnv bool) error {
 	}
 	explicit := map[string]bool{}
 	flags.Visit(func(f *flag.Flag) { explicit[f.Name] = true })
-	if value, ok := os.LookupEnv("HOBALIGHT_STORAGE"); readEnv && ok && !explicit["storage"] {
-		*path = value
+	if explicit["config"] && *configPath == "" {
+		return errors.New("config path must not be empty")
 	}
+	c, err := cfg.Load(*configPath)
+	if err != nil {
+		return err
+	}
+	if !explicit["storage"] {
+		*path = c.Storage
+	}
+	if !explicit["trash-retention-days"] {
+		*trashDays = c.TrashRetentionDays
+	}
+
 	endpoint, endpointErr := objectapi.StorageURL(*path)
 	if *path == "" || endpoint != nil || endpointErr != nil {
-		return errors.New("storage requires a local repository path via --storage or HOBALIGHT_STORAGE")
+		return errors.New("storage requires a local repository path in hobalight.conf, --storage or HOBALIGHT_STORAGE")
 	}
 	root, err := filepath.Abs(*path)
 	if err != nil {
 		return err
 	}
-	if value, ok := os.LookupEnv("HOBALIGHT_TRASH_RETENTION_DAYS"); readEnv && ok && !explicit["trash-retention-days"] {
-		*trashDays, err = strconv.Atoi(value)
-		if err != nil {
-			return errors.New("HOBALIGHT_TRASH_RETENTION_DAYS must be an integer")
-		}
-	}
 	if *trashDays < 1 || *trashDays > 365000 {
 		return errors.New("trash_retention_days must be between 1 and 365000")
 	}
-	retention := defaults.Retention
-	if value, ok := os.LookupEnv("HOBALIGHT_RETENTION"); readEnv && ok && (!explicit["retention-days"] || !explicit["retention-sessions"]) {
-		retention = Retention{}
-		if err := yaml.Unmarshal([]byte(value), &retention); err != nil {
-			return fmt.Errorf("HOBALIGHT_RETENTION: %w", err)
-		}
-	}
+	retention := c.Retention
 	if explicit["retention-days"] {
 		retention.Days = *days
 	}
@@ -116,12 +101,12 @@ func run(args []string, defaults Options, readEnv bool) error {
 	if err := retention.Validate(); err != nil {
 		return err
 	}
-	options := Options{Path: root, TrashRetentionDays: *trashDays, Retention: retention}
+	c.Storage, c.TrashRetentionDays, c.Retention = root, *trashDays, retention
 	if args[0] == "info" {
 		if len(args) != 1 {
 			return errors.New("usage: info")
 		}
-		return printInfo(options, os.Stdout)
+		return printInfo(name, c, os.Stdout)
 	}
 	var s *Storage
 	if args[0] == "serve" {
@@ -185,9 +170,9 @@ func run(args []string, defaults Options, readEnv bool) error {
 	}
 }
 
-const CombinedHelp = `Storage commands: storage-info, delete, verify, gc, reencrypt
+const CombinedHelp = `Storage commands: storage-info, delete, verify, gc, reencrypt, serve
 Storage options (before the command):
-  --storage path           Local repository path (overrides the agent config)
+  --storage path           Local repository path (overrides hobalight.conf)
   --trash-retention-days n Days to keep objects in trash
   --retention-days n      Days of session history to keep (0 disables)
   --retention-sessions n  Keep this many newest sessions per status (0 disables)`
@@ -200,6 +185,9 @@ func PrintCommandHelp(out io.Writer, binary string, args []string) bool {
 	command := args[0]
 	var syntax, description string
 	switch command {
+	case "serve":
+		syntax = " [--listen 127.0.0.1:port]"
+		description = "Serve local storage over the loopback HTTP API."
 	case "info", "storage-info":
 		description = "Show local repository settings and storage statistics."
 	case "delete":

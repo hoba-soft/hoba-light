@@ -46,15 +46,83 @@ func TestInfoAgentCLI(t *testing.T) {
 	if err != nil {
 		t.Fatalf("agent info failed: %v\n%s", err, out)
 	}
-	requireOutput(t, string(out), "hobalight-agent", "config: "+config, "storage: "+storage, "transport: unavailable")
-	backup := exec.Command(standaloneAgentBinary, "--config", config, "backup", root)
-	backup.Env = command.Env
-	out, err = backup.CombinedOutput()
-	if err == nil {
-		t.Fatal("standalone agent accepted local storage")
-	}
-	requireOutput(t, string(out), "requires an HTTP(S) storage URL")
+	requireOutput(t, string(out), "hobalight-agent", "config: "+config, "storage: "+storage, "transport: pipe")
 	if _, err := os.Stat(storage); !os.IsNotExist(err) {
 		t.Fatalf("agent info opened storage: %v", err)
 	}
+}
+
+func TestSharedClientState(t *testing.T) {
+	c := newCLI(t)
+	installed := filepath.Join(t.TempDir(), "hl"+filepath.Ext(testBinary))
+	writeExecutable(t, installed, testBinary)
+	config := filepath.Join(c.root, "hobalight.conf")
+	writeFile(t, config, []byte("storage: repository\ntrash_retention_days: 17\n"))
+	c.storage = filepath.Join(c.root, "repository")
+	writeFile(t, filepath.Join(c.source, "note"), []byte("hello"))
+	run := func(binary string, args ...string) string {
+		t.Helper()
+		cmd := exec.Command(binary, append([]string{"--config", config}, args...)...)
+		for _, v := range os.Environ() {
+			if !strings.HasPrefix(strings.ToUpper(v), "HOBALIGHT_") {
+				cmd.Env = append(cmd.Env, v)
+			}
+		}
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("%v: %v: %s", cmd.Args, err, out)
+		}
+		return string(out)
+	}
+	for _, binary := range []string{installed, standaloneAgentBinary} {
+		run(binary, "backup", c.source)
+	}
+	ids := c.ids('S')
+	if len(ids) != 2 {
+		t.Fatal(ids)
+	}
+	logs, err := filepath.Glob(filepath.Join(c.root, "logs", "*.log"))
+	must(t, err)
+	if len(logs) != 2 {
+		t.Fatal(logs)
+	}
+	seen := map[string]bool{}
+	for _, id := range ids {
+		session := c.session(id)
+		seen[session.Client] = true
+		if session.Version == "" {
+			t.Fatal("missing client version")
+		}
+		files, err := filepath.Glob(filepath.Join(c.root, "sessions", "*", id+".yaml"))
+		must(t, err)
+		if len(files) != 1 {
+			t.Fatal(files)
+		}
+		var ref Reference
+		decodeFile(t, files[0], &ref)
+		if ref.Client != session.Client || ref.Version != session.Version {
+			t.Fatalf("incorrect cached client for %s", id)
+		}
+		found := false
+		for _, log := range logs {
+			data := string(readFile(t, log))
+			if strings.Contains(data, "session="+id) && strings.Contains(data, "client="+session.Client+" version="+session.Version) {
+				found = true
+			}
+		}
+		if !found {
+			t.Fatalf("missing client in log for %s", id)
+		}
+	}
+	if !seen["hl"] || !seen["hobalight-agent"] {
+		t.Fatal(seen)
+	}
+	for _, dir := range []string{"agent", "agent-logs"} {
+		if _, err := os.Stat(filepath.Join(c.root, dir)); !os.IsNotExist(err) {
+			t.Fatal(dir, err)
+		}
+	}
+	requireOutput(t, run(storageBinary, "info"), "trash_retention_days: 17", "Sessions: 2")
+	requireOutput(t, run(installed, "storage-info"), "trash_retention_days: 17", "Sessions: 2")
+	requireOutput(t, run(installed, "serve", "--help"), "Usage: hl ")
 }

@@ -122,14 +122,14 @@ objects.
 
 ## Re-encrypt active objects
 
-For a local repository configured in `hobalight`, run:
+For a local repository configured in `hl`, run:
 
 ```sh
-hobalight reencrypt
+hl reencrypt
 ```
 
 For a separate storage deployment, stop the server and run
-`hobalight-storage --storage /path/to/backups reencrypt` on the storage host.
+`hl --storage /path/to/backups reencrypt` on the storage host.
 
 The command encrypts plaintext objects and replaces older encrypted
 representations while preserving object IDs. It validates each object before

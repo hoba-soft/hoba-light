@@ -90,7 +90,7 @@ func (w *mcpOutput) Write(p []byte) (int, error) {
 func (*mcpOutput) Close() error { return nil }
 
 func (a *agentMCP) server() *mcp.Server {
-	server := mcp.NewServer(&mcp.Implementation{Name: "hobalight-agent", Version: Version()}, nil)
+	server := mcp.NewServer(&mcp.Implementation{Name: a.transport.Client, Version: Version()}, nil)
 	destructive := false
 	mcp.AddTool(server, &mcp.Tool{
 		Name: "backup", Description: "Back up configured sources or one path. Set wait=true to wait for completion. If still running, poll backup_status with run_id.",

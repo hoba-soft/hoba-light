@@ -338,7 +338,7 @@ func (s *Agent) browse(parent context.Context, input *os.File, output *os.File) 
 	finding := false
 	contentWidth, previewRows := 100, 16
 	mouseEnabled := false
-	programTitle := "hobalight " + Version()
+	programTitle := s.clientName + " " + Version()
 	ticker := time.NewTicker(100 * time.Millisecond)
 	defer ticker.Stop()
 	defer func() {

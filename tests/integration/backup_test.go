@@ -56,11 +56,11 @@ func TestIntegrationSnapshotLifecycle(t *testing.T) {
 	if len(c.ids('B')) != 4 || len(c.ids('F')) != 5 {
 		t.Fatal("unchanged backup created duplicate objects")
 	}
-	logs, err := os.ReadDir(filepath.Join(c.root, "home", ".hobalight", "agent-logs"))
+	logs, err := os.ReadDir(filepath.Join(c.root, "home", ".hobalight", "logs"))
 	must(t, err)
 	var logText string
 	for _, l := range logs {
-		logText += string(readFile(t, filepath.Join(c.root, "home", ".hobalight", "agent-logs", l.Name())))
+		logText += string(readFile(t, filepath.Join(c.root, "home", ".hobalight", "logs", l.Name())))
 	}
 	for _, message := range []string{"reason=unchanged_metadata", "file=", "chunks="} {
 		if !strings.Contains(logText, message) {
