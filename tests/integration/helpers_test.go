@@ -29,6 +29,7 @@ type Reference = hobalight.Reference
 type File = hobalight.File
 
 type cliTest struct {
+	timeout               time.Duration
 	t                     *testing.T
 	root, storage, source string
 	binary                string
@@ -163,7 +164,7 @@ func (c *cliTest) command(env map[string]string, args ...string) (string, error)
 
 func (c *cliTest) commandInput(env map[string]string, input string, args ...string) (string, error) {
 	c.t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), max(20*time.Second, c.timeout))
 	defer cancel()
 	binary := c.binary
 	if binary == "" {
