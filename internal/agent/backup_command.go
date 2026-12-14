@@ -58,46 +58,58 @@ func parseBackupArgs(args []string, comment string) (string, string, error) {
 	return explicit, comment, nil
 }
 
+// Resolve before CLI setup and again before writing, including MCP backups.
+func explicitBackupSource(dirs []config.Source, explicit string, global *objectcrypto.Profile) (config.Source, int, error) {
+	path, err := filepath.Abs(explicit)
+	if err != nil {
+		return config.Source{}, -1, err
+	}
+	source := config.Source{Path: path}
+	target := canonical(path)
+	roots := make([]string, len(dirs))
+	nearest := -1
+	for i, dir := range dirs {
+		root := canonical(filepath.Clean(dir.Path))
+		roots[i] = root
+		if withinBackupRoot(root, target) && (nearest < 0 || len(root) > len(roots[nearest])) {
+			nearest = i
+			source.Encryption = dir.Encryption
+		}
+		if root == target {
+			source.Exclude = append(source.Exclude, dir.Exclude...)
+		}
+	}
+	selected := effectiveProfile(source.Encryption, global)
+	for i, root := range roots {
+		// Check every tie at the nearest root and every covered descendant.
+		if (nearest < 0 || root != roots[nearest]) && !withinBackupRoot(target, root) {
+			continue
+		}
+		other := effectiveProfile(dirs[i].Encryption, global)
+		// Only the same pending setting can share a future key.
+		if selected == other || (selected != nil && other != nil && !selected.Pending() && !other.Pending() && selected.Fingerprint == other.Fingerprint) {
+			continue
+		}
+		return config.Source{}, -1, fmt.Errorf("explicit source overlaps configured directory %q with a different encryption profile; check duplicate paths or back up sources separately", dirs[i].Path)
+	}
+	return source, nearest, nil
+}
+
+func effectiveProfile(p, global *objectcrypto.Profile) *objectcrypto.Profile {
+	if p == nil {
+		p = global
+	}
+	if p.Disabled() {
+		return nil
+	}
+	return p
+}
+
 func (s *Agent) runBackup(dirs []config.Source, explicit, comment string, output, status io.Writer, progress func(progressUpdate)) (savedBackup, error) {
 	if explicit != "" {
-		path, err := filepath.Abs(explicit)
+		source, _, err := explicitBackupSource(dirs, explicit, s.crypto.WriteProfile())
 		if err != nil {
 			return savedBackup{}, err
-		}
-		source := config.Source{Path: path}
-		resolved := canonical(path)
-		nearest := -1
-		for _, configured := range dirs {
-			root := canonical(filepath.Clean(configured.Path))
-			if withinBackupRoot(root, resolved) && len(root) > nearest {
-				source.Encryption = configured.Encryption
-				nearest = len(root)
-			}
-			if len(configured.Exclude) > 0 && canonical(filepath.Clean(configured.Path)) == resolved {
-				source.Exclude = append(source.Exclude, configured.Exclude...)
-			}
-		}
-		selectedProfile := source.Encryption
-		if selectedProfile == nil {
-			selectedProfile = s.crypto.WriteProfile()
-		}
-		selectedID := ""
-		if selectedProfile != nil && !selectedProfile.Disabled() {
-			selectedID = selectedProfile.Fingerprint
-		}
-		for _, configured := range dirs {
-			root := canonical(filepath.Clean(configured.Path))
-			profile := configured.Encryption
-			if profile == nil {
-				profile = s.crypto.WriteProfile()
-			}
-			id := ""
-			if profile != nil && !profile.Disabled() {
-				id = profile.Fingerprint
-			}
-			if root != resolved && withinBackupRoot(resolved, root) && id != selectedID {
-				return savedBackup{}, fmt.Errorf("explicit source contains configured directory %q with a different encryption profile; back up sources separately", configured.Path)
-			}
 		}
 		dirs = []config.Source{source}
 	}
@@ -262,13 +274,7 @@ func (s *Agent) backupWriters(dirs []config.Source) ([]*objectcrypto.Ring, error
 	roots := make([]string, len(dirs))
 	ids := make([]string, len(dirs))
 	for i, source := range dirs {
-		p := source.Encryption
-		if p == nil {
-			p = s.crypto.WriteProfile()
-		}
-		if p.Disabled() {
-			p = nil
-		}
+		p := effectiveProfile(source.Encryption, s.crypto.WriteProfile())
 		if p.Pending() {
 			return nil, fmt.Errorf("source %s: encryption must be initialized by an interactive backup", source.Path)
 		}

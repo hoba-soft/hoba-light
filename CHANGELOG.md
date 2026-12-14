@@ -2,6 +2,9 @@
 
 ## 1.10.0 (2026-12-14)
 
+- Explicit backups now stop when overlapping paths have conflicting encryption
+  settings. Check duplicate paths and aliases, and back up protected subdirectories
+  separately. Run an interactive backup to finish setting up encryption.
 - Separate keyboard input, navigation and terminal rendering in `hl browse`.
   Report output and terminal cleanup failures. Reuse unchanged rows between keys.
   New regression tests cover calendar navigation, filtering, search,
