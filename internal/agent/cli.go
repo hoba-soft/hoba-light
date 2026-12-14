@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
-	"path/filepath"
 	"strings"
 	"syscall"
 
@@ -250,17 +249,9 @@ func initializeBackupEncryption(c *Config, explicit string) error {
 			selected = append(selected, i)
 		}
 	} else {
-		path, err := filepath.Abs(explicit)
+		_, nearest, err := explicitBackupSource(c.Directories, explicit, c.Encryption)
 		if err != nil {
 			return err
-		}
-		target := canonical(path)
-		nearest, length := -1, -1
-		for i, source := range c.Directories {
-			root := canonical(filepath.Clean(source.Path))
-			if withinBackupRoot(root, target) && len(root) > length {
-				nearest, length = i, len(root)
-			}
 		}
 		if nearest >= 0 {
 			selected = append(selected, nearest)

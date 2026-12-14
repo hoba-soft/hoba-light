@@ -4,8 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"sort"
-	"time"
 
 	"github.com/hoba-soft/hoba-light/internal/model"
 	"github.com/hoba-soft/hoba-light/internal/objectcrypto"
@@ -53,14 +51,7 @@ func (s *Agent) browseReferences(onSkipped func(error), onSession ...func(Refere
 	if len(refs) == 0 && lastSkipped != nil {
 		return nil, lastSkipped
 	}
-	sort.Slice(refs, func(i, j int) bool {
-		a, _ := time.Parse(time.RFC3339Nano, refs[i].Started)
-		b, _ := time.Parse(time.RFC3339Nano, refs[j].Started)
-		if a.Equal(b) {
-			return refs[i].Session < refs[j].Session
-		}
-		return a.After(b)
-	})
+	sortReferences(refs)
 	return filterSessionDates(refs, s.sessionDate)
 }
 

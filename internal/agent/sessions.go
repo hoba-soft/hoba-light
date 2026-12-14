@@ -17,7 +17,17 @@ type sessionFile struct {
 	metadata File
 }
 
-// Hidden files include macOS AppleDouble sidecars, not session references.
+// Both the calendar and list commands use the same order, including ties.
+func sortReferences(refs []Reference) {
+	sort.Slice(refs, func(i, j int) bool {
+		a, _ := time.Parse(time.RFC3339Nano, refs[i].Started)
+		b, _ := time.Parse(time.RFC3339Nano, refs[j].Started)
+		if a.Equal(b) {
+			return refs[i].Session < refs[j].Session
+		}
+		return a.After(b)
+	})
+}
 
 func (s *Agent) sessionReferences() ([]Reference, error) { return s.agentReferences(nil) }
 

@@ -68,11 +68,11 @@ func (s *Agent) browseSessionPage(ref Reference, dir string) (*browsePage, error
 	if page, err := s.readBrowseCache(ref, dir); err == nil {
 		return page, nil
 	}
-	tree := newBrowseTree()
+	tree := newBrowseTree(false)
 	files := make([]browseFile, 0, len(*listing.Files))
 	for _, f := range *listing.Files {
 		files = append(files, browseFile{version: browseVersion{ref: ref, id: f.ID, path: f.Path}})
 	}
-	tree.add(files, false)
+	tree.add(files)
 	return &browsePage{title: dir, dir: dir, tree: tree, session: &ref}, nil
 }

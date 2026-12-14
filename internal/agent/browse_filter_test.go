@@ -129,8 +129,8 @@ func TestBrowseSourceHeaders(t *testing.T) {
 }
 
 func TestBrowseFilterRebuildsTreeAndComparisonRows(t *testing.T) {
-	tree := newBrowseTree()
-	tree.add([]browseFile{{version: browseVersion{path: "docs/a.txt", id: "a"}}, {version: browseVersion{path: "docs/b.txt", id: "b"}}}, false)
+	tree := newBrowseTree(false)
+	tree.add([]browseFile{{version: browseVersion{path: "docs/a.txt", id: "a"}}, {version: browseVersion{path: "docs/b.txt", id: "b"}}})
 	page := &browsePage{tree: tree, dir: "docs", filter: "b.txt"}
 	page.refresh()
 	if len(page.rows) != 1 || page.selectedVersion().id != "b" {
