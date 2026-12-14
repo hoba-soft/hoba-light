@@ -42,6 +42,8 @@ type mcpSource struct {
 }
 
 type mcpSession struct {
+	Client    string      `json:"client,omitempty"`
+	Version   string      `json:"version,omitempty"`
 	ID        string      `json:"id"`
 	Started   string      `json:"started,omitempty"`
 	Status    string      `json:"status,omitempty"`
@@ -55,7 +57,7 @@ type mcpSession struct {
 func describeMCPSession(id string, session Session) mcpSession {
 	count := len(session.Files)
 	out := mcpSession{
-		ID: id, Started: session.Started, Status: session.CompletionStatus(),
+		Client: session.Client, Version: session.Version, ID: id, Started: session.Started, Status: session.CompletionStatus(),
 		Directory: session.Directory, Comment: session.Comment, Errors: session.Errors, FileCount: &count,
 	}
 	for _, src := range session.Sources {
@@ -97,7 +99,7 @@ func listMCPSessions(_ context.Context, s *Agent, args mcpSessionsArgs) (mcpPage
 	result := make([]mcpSession, 0, len(refs))
 	for _, ref := range refs {
 		result = append(result, mcpSession{
-			ID: ref.Session, Started: ref.Started, Status: ref.Status, Directory: ref.Directory, Comment: ref.Comment,
+			Client: ref.Client, Version: ref.Version, ID: ref.Session, Started: ref.Started, Status: ref.Status, Directory: ref.Directory, Comment: ref.Comment,
 		})
 	}
 	return pageMCP(result, args.mcpPageArgs)

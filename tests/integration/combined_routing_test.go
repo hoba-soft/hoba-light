@@ -86,8 +86,8 @@ func TestCombinedGlobalFlagsBeforeMaintenance(t *testing.T) {
 			t.Errorf("combined help is missing %s:\n%s", flag, out)
 		}
 	}
-	if strings.Contains(out, "serve") {
-		t.Fatalf("combined help advertised the standalone server:\n%s", out)
+	if !strings.Contains(out, "serve") {
+		t.Fatalf("combined help omitted serve:\n%s", out)
 	}
 	c.fails("invalid boolean value", "--storage", c.storage, "--version=invalid", "storage-info")
 	c.fails("invalid boolean value", "--retention-days", "30", "--help=invalid", "storage-info")
@@ -161,7 +161,7 @@ func TestMaintenanceHelpDoesNotRequireARepository(t *testing.T) {
 	if _, err := os.Stat(missingStorage); !os.IsNotExist(err) {
 		t.Fatalf("help changed the repository: %v", err)
 	}
-	c.fails("serve belongs to hobalight-storage", "serve", "--help")
+	requireOutput(t, c.ok("serve", "--help"), "serve [--listen")
 	c.fails("missing.yaml", "--config", missingConfig, "delete", "--", "--help")
 	c.fails("missing.yaml", "--config", missingConfig, "reencrypt", "--fingerprint", "--help")
 }

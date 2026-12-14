@@ -1,6 +1,10 @@
 name: hoba-light
 
 on:
+  push:
+    branches: [next]
+  pull_request:
+    branches: [main]
   workflow_dispatch:
     inputs:
       publish:
@@ -13,8 +17,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  MODULE_DIRECTORY: ${{ github.event.repository.name == 'hoba-light' && '.' || 'hoba-light' }}
-  VERSION_MAJOR: ${{ github.event.repository.name == 'hoba-light' && '1' || '0' }}
+  VERSION_MAJOR: '1'
 
 permissions:
   contents: read
@@ -23,33 +26,19 @@ jobs:
   prepare:
     runs-on: ubuntu-latest
     outputs:
-      source: ${{ steps.source.outputs.exists }}
       version: ${{ steps.version.outputs.version }}
       commit: ${{ steps.version.outputs.commit }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-      - name: Detect source module
-        id: source
-        shell: bash
-        run: |
-          if [[ -f "$MODULE_DIRECTORY/go.mod" ]]; then
-            echo 'exists=true' >> "$GITHUB_OUTPUT"
-          else
-            echo 'exists=false' >> "$GITHUB_OUTPUT"
-            echo 'Source module has not been added yet.' >> "$GITHUB_STEP_SUMMARY"
-          fi
       - name: Determine build version
-        if: steps.source.outputs.exists == 'true'
         id: version
-        working-directory: ${{ env.MODULE_DIRECTORY }}
         shell: bash
         run: bash packaging/version.sh
 
   packages:
     needs: prepare
-    if: needs.prepare.outputs.source == 'true'
     name: Packages (${{ matrix.platform }})
     strategy:
       fail-fast: false
@@ -84,7 +73,6 @@ jobs:
     defaults:
       run:
         shell: bash
-        working-directory: ${{ env.MODULE_DIRECTORY }}
     env:
       BUILD_VERSION: ${{ needs.prepare.outputs.version }}
       BUILD_COMMIT: ${{ needs.prepare.outputs.commit }}
@@ -95,11 +83,12 @@ jobs:
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version: '1.26.x'
-          cache-dependency-path: ${{ env.MODULE_DIRECTORY }}/go.sum
+          cache-dependency-path: go.sum
       - name: Install build tools
         run: |
           go install github.com/go-task/task/v3/cmd/task@v3.54.0
           if [[ "$TARGET_OS" == linux ]]; then
+            if ! command -v expect >/dev/null; then sudo apt-get update && sudo apt-get install -y expect; fi
             go install github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.47.0
           fi
       - name: Install Windows packaging tools
@@ -131,7 +120,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: hobalight-${{ matrix.platform }}
-          path: ${{ env.MODULE_DIRECTORY }}/dist/*
+          path: dist/*
           if-no-files-found: error
           retention-days: 14
 
@@ -145,7 +134,6 @@ jobs:
     defaults:
       run:
         shell: bash
-        working-directory: ${{ env.MODULE_DIRECTORY }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

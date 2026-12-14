@@ -14,7 +14,7 @@ import (
 
 // Each configured endpoint has its own local cache. Storage never sees this path.
 func cacheDirectory(configPath, endpoint string) string {
-	return filepath.Join(filepath.Dir(configPath), "agent", "sessions", hash([]byte(endpoint)))
+	return filepath.Join(filepath.Dir(configPath), "sessions", hash([]byte(endpoint)))
 }
 func (s *Agent) cachedReference(id string) (Reference, bool) {
 	if s.cacheDir == "" {

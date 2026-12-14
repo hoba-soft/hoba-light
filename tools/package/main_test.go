@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -73,6 +74,9 @@ func TestPortableArchivesPreserveExecutableAndDoNotEmbedOwners(t *testing.T) {
 func TestDocumentationAllowlistDoesNotPickUpPersonalFiles(t *testing.T) {
 	files, err := documentation()
 	must(t, err)
+	if !slices.Contains(files, "CHANGELOG.md") {
+		t.Fatal("portable archive must include CHANGELOG.md")
+	}
 	for _, file := range files {
 		if strings.Contains(file, "private") || file == "hobalight.conf" || strings.HasPrefix(file, "bin/") {
 			t.Fatal(file)
@@ -85,15 +89,13 @@ func TestDocumentationAllowlistDoesNotPickUpPersonalFiles(t *testing.T) {
 		}
 	}
 }
-func TestWindowsInstallerPreservesPathsAndStableUpgradeIdentity(t *testing.T) {
-	docs, _ := documentation()
-	text := windowsManifest(options{version: "1.12.0"}, "C:/staging & input", docs)
+func TestWindowsInstallerShipsOnlyHLAndKeepsUpgradeIdentity(t *testing.T) {
+	text := windowsManifest(options{version: "1.12.0"}, "C:/staging & input")
 	decoder := xml.NewDecoder(strings.NewReader(text))
 	dirs := map[string]bool{}
 	files := 0
 	pathFound := false
 	combinedFile, combinedRef := false, false
-	pluginFile, pluginRef := false, false
 	for {
 		token, err := decoder.Token()
 		if err == io.EOF {
@@ -121,12 +123,10 @@ func TestWindowsInstallerPreservesPathsAndStableUpgradeIdentity(t *testing.T) {
 		case "Environment":
 			pathFound = attrs["Name"] == "PATH" && attrs["Permanent"] == "no" && attrs["System"] == "yes"
 		case "ComponentRef":
-			combinedRef = combinedRef || attrs["Id"] == "CombinedExecutable"
-			pluginRef = pluginRef || attrs["Id"] == "FSPluginExecutable"
+			combinedRef = combinedRef || attrs["Id"] == "MainExecutable"
 		case "File":
 			files++
-			combinedFile = combinedFile || strings.HasSuffix(filepath.ToSlash(attrs["Source"]), "/hobalight.exe")
-			pluginFile = pluginFile || strings.HasSuffix(filepath.ToSlash(attrs["Source"]), "/hobalight-plugin-fs.exe")
+			combinedFile = attrs["Name"] == "hl.exe" && strings.HasSuffix(filepath.ToSlash(attrs["Source"]), "/hobalight.exe")
 			if strings.HasSuffix(attrs["Source"], "hobalight.conf") {
 				t.Fatal("active config shipped")
 			}
@@ -135,10 +135,7 @@ func TestWindowsInstallerPreservesPathsAndStableUpgradeIdentity(t *testing.T) {
 	if !combinedFile || !combinedRef {
 		t.Fatal("combined executable is missing from the installer feature")
 	}
-	if !pluginFile || !pluginRef {
-		t.Fatal("filesystem plugin is missing from the installer feature")
-	}
-	if files != len(docs)+4 || !pathFound || !dirs["Docs_docs"] || !dirs["Docs_configs"] {
+	if files != 1 || !pathFound || !dirs["INSTALLFOLDER"] {
 		t.Fatalf("files=%d PATH=%t dirs=%v", files, pathFound, dirs)
 	}
 }

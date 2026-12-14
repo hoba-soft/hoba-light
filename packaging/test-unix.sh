@@ -16,38 +16,35 @@ check_version() {
 }
 if [[ "$system" == linux ]]; then
   sudo dpkg -i "$previous/$old.deb"
-  check_version /usr/bin/hobalight-agent 0.0.0
-  HOME="$test_home" /usr/bin/hobalight-agent info
+  check_version /usr/bin/hl 0.0.0
+  HOME="$test_home" /usr/bin/hl info
   cp "$test_home/.hobalight/hobalight.conf" "$test_home/config.before"
   echo 'keep user data' > "$test_home/.hobalight/preserve"
   sudo dpkg -i "$current/$base.deb"
-  check_version /usr/bin/hobalight-storage "$version"
-  check_combined_backup /usr/bin/hobalight
-  test -x /usr/bin/hobalight-plugin-fs
+  check_version /usr/bin/hl "$version"
+  check_combined_backup /usr/bin/hl
+  check_single_binary /usr/bin
   cmp "$test_home/config.before" "$test_home/.hobalight/hobalight.conf"
   sudo dpkg -r hoba-light
-  test ! -e /usr/bin/hobalight-agent
-  test ! -e /usr/bin/hobalight-storage
-  test ! -e /usr/bin/hobalight-plugin-fs
+  test ! -e /usr/bin/hl
   cmp "$test_home/config.before" "$test_home/.hobalight/hobalight.conf"
   test -f "$test_home/.hobalight/preserve"
   # Native arm64 and amd64 Fedora images exercise RPM transactions too.
   docker run --rm -v "$(pwd):/packages:ro" -e RELEASE_VERSION="$version" -e TARGET_ARCH="$arch" fedora:43 bash /packages/packaging/test-rpm.sh
 else
   sudo installer -pkg "$previous/$old.pkg" -target /
-  check_version /usr/local/bin/hobalight-agent 0.0.0
-  HOME="$test_home" /usr/local/bin/hobalight-agent info
+  check_version /usr/local/bin/hl 0.0.0
+  HOME="$test_home" /usr/local/bin/hl info
   cp "$test_home/.hobalight/hobalight.conf" "$test_home/config.before"
   echo 'keep user data' > "$test_home/.hobalight/preserve"
   sudo installer -pkg "$current/$base.pkg" -target /
-  check_version /usr/local/bin/hobalight-storage "$version"
-  check_combined_backup /usr/local/bin/hobalight
-  test -x /usr/local/bin/hobalight-plugin-fs
+  check_version /usr/local/bin/hl "$version"
+  check_combined_backup /usr/local/bin/hl
+  check_single_binary /usr/local/bin
   cmp "$test_home/config.before" "$test_home/.hobalight/hobalight.conf"
   test -f "$test_home/.hobalight/preserve"
   # macOS receipts do not offer file removal; remove only package-owned paths.
-  sudo rm /usr/local/bin/hobalight /usr/local/bin/hobalight-storage /usr/local/bin/hobalight-agent /usr/local/bin/hobalight-plugin-fs
-  sudo rm -rf /usr/local/share/doc/hobalight
+  sudo rm /usr/local/bin/hl
   sudo pkgutil --forget com.hoba-soft.hobalight
   cmp "$test_home/config.before" "$test_home/.hobalight/hobalight.conf"
   test -f "$test_home/.hobalight/preserve"

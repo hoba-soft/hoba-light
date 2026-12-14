@@ -108,9 +108,25 @@ func TestKnownFileRestoreDoesNotRequireSessionInventory(t *testing.T) {
 
 func startTestStorage(t *testing.T, path string) string {
 	t.Helper()
+	return startStorageBinary(t, storageBinary, path)
+}
+
+func TestCombinedServe(t *testing.T) {
+	requireLoopback(t)
+	c := newCLI(t)
+	writeFile(t, filepath.Join(c.source, "file"), []byte("served by combined binary"))
+	url := startStorageBinary(t, testBinary, c.storage)
+	out, err := c.command(map[string]string{"HOBALIGHT_STORAGE": url}, "backup", c.source)
+	if err != nil || len(c.ids('S')) != 1 {
+		t.Fatalf("combined server: %v %s", err, out)
+	}
+}
+
+func startStorageBinary(t *testing.T, binary, path string) string {
+	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	t.Cleanup(cancel)
-	cmd := exec.CommandContext(ctx, storageBinary, "--storage", path, "serve")
+	cmd := exec.CommandContext(ctx, binary, "--storage", path, "serve")
 	for _, entry := range os.Environ() {
 		if !strings.HasPrefix(strings.ToUpper(entry), "HOBALIGHT_") {
 			cmd.Env = append(cmd.Env, entry)

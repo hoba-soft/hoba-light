@@ -84,7 +84,7 @@ func (s *Agent) browseReferences(onSkipped func(error), onSession ...func(Refere
 				lastSkipped = err
 				continue
 			}
-			ref = Reference{Session: id, Directory: session.Directory, Started: session.Started, Status: session.CompletionStatus(), Comment: session.Comment}
+			ref = Reference{Client: session.Client, Version: session.Version, Session: id, Directory: session.Directory, Started: session.Started, Status: session.CompletionStatus(), Comment: session.Comment}
 			s.saveBrowseHeader(ref, session)
 		}
 		for _, visit := range onSession {

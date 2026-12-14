@@ -97,7 +97,7 @@ func TestBackupExcludesAgentState(t *testing.T) {
 	source := t.TempDir()
 	s := newStore(t, filepath.Join(t.TempDir(), "store"))
 	s.cacheDir = cacheDirectory(filepath.Join(source, "config"), s.localRoot)
-	s.logRoot = filepath.Join(source, "agent-logs")
+	s.logRoot = filepath.Join(source, "logs")
 	writeFile(t, filepath.Join(s.cacheDir, "cache.yaml"), []byte("cache"))
 	writeFile(t, filepath.Join(s.logRoot, "active.log"), []byte("log"))
 	writeFile(t, filepath.Join(source, "file"), []byte("keep"))

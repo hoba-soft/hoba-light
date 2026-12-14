@@ -122,6 +122,7 @@ func Run(args []string, name string, selectTransport func(endpoint string) (Tran
 	}
 	transport, endpointErr := selectTransport(c.Storage)
 	transport.Source = source
+	transport.Client = name
 	if endpointErr != nil && args[0] != "info" {
 		return endpointErr
 	}

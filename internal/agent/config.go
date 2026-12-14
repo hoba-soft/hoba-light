@@ -29,6 +29,7 @@ func openConfiguredAgent(ctx context.Context, c Config, transport Transport) (*A
 		return nil, nil, err
 	}
 	s := New(client, localRoot, transport.Source)
+	s.clientName = transport.Client
 	s.crypto = ring
 	s.cacheDir = cacheDirectory(c.Path, c.Storage)
 	sensitive := ring.Sensitive()
@@ -40,7 +41,7 @@ func openConfiguredAgent(ctx context.Context, c Config, transport Transport) (*A
 	if sensitive {
 		s.cacheDir = ""
 	}
-	s.logRoot = filepath.Join(filepath.Dir(c.Path), "agent-logs")
+	s.logRoot = filepath.Join(filepath.Dir(c.Path), "logs")
 	s.excludes = rules
 	s.workers = c.Workers
 	s.chunking = c.Chunking

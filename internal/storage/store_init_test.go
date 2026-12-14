@@ -4,6 +4,9 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/hoba-soft/hoba-light/internal/config"
+	"gopkg.in/yaml.v3"
 )
 
 func TestConcurrentStoreInitialization(t *testing.T) {
@@ -34,7 +37,11 @@ func TestConcurrentStoreInitialization(t *testing.T) {
 			}
 			_, err := readStore(root)
 			must(t, err)
-			if marker := string(readFile(t, filepath.Join(root, storeMarker))); marker != "format: 1\n" {
+			want := "store_format: 1\n"
+			if state == "config" {
+				want = "storage: .\n\n" + want
+			}
+			if marker := string(readFile(t, filepath.Join(root, storeMarker))); marker != want {
 				t.Fatalf("ready marker changed format: %q", marker)
 			}
 		})
@@ -108,7 +115,7 @@ func TestStoreInitializationRefusesForeignData(t *testing.T) {
 
 func TestOpenStorePreservesLegacyReadyMarker(t *testing.T) {
 	root := t.TempDir()
-	marker := filepath.Join(root, storeMarker)
+	marker := filepath.Join(root, legacyStoreMarker)
 	want := "# ready store from an older version\nformat: 1\n"
 	writeFile(t, marker, []byte(want))
 	must(t, os.Mkdir(filepath.Join(root, "objects"), 0700))
@@ -116,5 +123,42 @@ func TestOpenStorePreservesLegacyReadyMarker(t *testing.T) {
 	must(t, err)
 	if got := string(readFile(t, marker)); got != want {
 		t.Fatalf("opening a ready store changed metadata: %q", got)
+	}
+}
+
+func TestStoreFormatInSharedConfig(t *testing.T) {
+
+	for _, settings := range []string{"# local settings\nstorage: .\nworkers: 7\n", "{storage: ., workers: 7}\n", "storage: .\nworkers: 7\n...\n"} {
+		root := t.TempDir()
+		name := filepath.Join(root, "hobalight.conf")
+		writeFile(t, name, []byte(settings))
+		_, err := openStore(root)
+		must(t, err)
+		var c config.Config
+		must(t, yaml.Unmarshal(readFile(t, name), &c))
+		if c.StoreFormat == nil || *c.StoreFormat != storeFormat || c.Workers != 7 {
+			t.Fatalf("invalid config: %s", readFile(t, name))
+		}
+		if _, err := os.Stat(filepath.Join(root, "store.yaml")); !os.IsNotExist(err) {
+			t.Fatalf("unexpected legacy marker: %v", err)
+		}
+		before := string(readFile(t, name))
+		_, err = openStore(root)
+		must(t, err)
+		if string(readFile(t, name)) != before {
+			t.Fatal("opening storage rewrote settings")
+		}
+	}
+}
+
+func TestStoreRejectsUnsupportedConfigFormat(t *testing.T) {
+	root := t.TempDir()
+	name := filepath.Join(root, storeMarker)
+	writeFile(t, name, []byte("store_format: 99\n"))
+	if _, err := openStore(root); err == nil {
+		t.Fatal("accepted unsupported format")
+	}
+	if _, err := os.Stat(filepath.Join(root, "objects")); !os.IsNotExist(err) {
+		t.Fatal("created object directory")
 	}
 }

@@ -25,7 +25,7 @@ func TestBrowseCompareSessionsAndVersions(t *testing.T) {
 	must(t, err)
 	ctx := context.Background()
 	before, after := Reference{Session: old}, Reference{Session: newer}
-	c, err := s.compareBrowseSessions(ctx, before, after)
+	c, err := compareSessions(s, ctx, before, after)
 	must(t, err)
 	if len(c.changes) != 3 {
 		t.Fatalf("changes: %+v", c.changes)
@@ -92,19 +92,19 @@ func TestBrowseCompareSessionsAndVersions(t *testing.T) {
 			}
 		})
 	}
-	reversed, err := s.compareBrowseSessions(ctx, after, before)
+	reversed, err := compareSessions(s, ctx, after, before)
 	must(t, err)
 	if reversed.changes["added"].mark != "-" || reversed.changes["removed"].mark != "+" {
 		t.Fatal("base direction ignored")
 	}
-	equal, err := s.compareBrowseSessions(ctx, before, before)
+	equal, err := compareSessions(s, ctx, before, before)
 	must(t, err)
 	if len(equal.changes) != 0 {
 		t.Fatal("same session has changes")
 	}
 	cancelled, cancel := context.WithCancel(ctx)
 	cancel()
-	if _, err := s.compareBrowseSessions(cancelled, before, after); err == nil {
+	if _, err := compareSessions(s, cancelled, before, after); err == nil {
 		t.Fatal("cancel ignored")
 	}
 }
@@ -120,7 +120,7 @@ func TestBrowseDiffScrollAndCleanup(t *testing.T) {
 	newer, err := s.backup(source)
 	must(t, err)
 	ctx := context.Background()
-	c, err := s.compareBrowseSessions(ctx, Reference{Session: old}, Reference{Session: newer})
+	c, err := compareSessions(s, ctx, Reference{Session: old}, Reference{Session: newer})
 	must(t, err)
 	p, err := s.browseChangePreview(ctx, c, c.changes["file"], "diff", "text", 8, 60)
 	must(t, err)
@@ -164,7 +164,7 @@ func TestBrowseCompareMetadataAndUnavailableContent(t *testing.T) {
 	newer, err := s.backup(source)
 	must(t, err)
 	ctx := context.Background()
-	c, err := s.compareBrowseSessions(ctx, Reference{Session: old}, Reference{Session: newer})
+	c, err := compareSessions(s, ctx, Reference{Session: old}, Reference{Session: newer})
 	must(t, err)
 	change := c.changes["file"]
 	if change == nil || change.mark != "~" {
@@ -199,4 +199,8 @@ func TestBrowseCompareMetadataAndUnavailableContent(t *testing.T) {
 	if absent.selectedVersion() != nil {
 		t.Fatal("absent side is restorable")
 	}
+}
+
+func compareSessions(s *Agent, ctx context.Context, a, b Reference) (*browseComparison, error) {
+	return s.compareBrowseTrees(ctx, &browseTarget{ref: a}, &browseTarget{ref: b})
 }

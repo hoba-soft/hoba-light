@@ -316,7 +316,7 @@ func (s *Agent) backupSource(dir string, summary *backupSummary, excludes []excl
 	}()
 	request := sourceplugin.ScanRequest{Source: abs, Storage: s.localRoot, State: []string{s.logRoot}}
 	if s.cacheDir != "" {
-		request.State = append(request.State, filepath.Dir(filepath.Dir(s.cacheDir)))
+		request.State = append(request.State, filepath.Dir(s.cacheDir))
 	}
 	for _, rule := range excludes {
 		request.Exclude = append(request.Exclude, rule.Pattern())
@@ -328,7 +328,7 @@ func (s *Agent) backupSource(dir string, summary *backupSummary, excludes []excl
 	if (!root.SingleFile && root.Directory != abs) || (root.SingleFile && root.Directory != filepath.Dir(abs)) {
 		return Session{}, errors.New("filesystem plugin returned an invalid source root")
 	}
-	session := Session{Version: Version(), Platform: Platform(), Directory: portable(root.Directory), Started: timestamp(startedAt), Files: []string{}}
+	session := Session{Client: s.clientName, Version: Version(), Platform: Platform(), Directory: portable(root.Directory), Started: timestamp(startedAt), Files: []string{}}
 	if root.SingleFile {
 		session.Source = portable(abs)
 	}

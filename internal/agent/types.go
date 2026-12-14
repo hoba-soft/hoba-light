@@ -24,6 +24,7 @@ type Agent struct {
 	crypto          *objectcrypto.Ring
 	cacheDir        string
 	logRoot         string
+	clientName      string
 	client          *objectapi.Client
 	localRoot       string
 	sessionDate     string

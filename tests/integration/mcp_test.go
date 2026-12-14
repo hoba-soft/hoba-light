@@ -81,7 +81,17 @@ func TestMCPAgentToolsOverStdio(t *testing.T) {
 		}
 	}
 	cmd.Env = append(cmd.Env, "HOBALIGHT_STORAGE_BINARY="+storageBinary)
-	client := mcp.NewClient(&mcp.Implementation{Name: "hoba-integration", Version: "1"}, nil)
+	progress := make(chan float64, 1)
+	client := mcp.NewClient(&mcp.Implementation{Name: "hoba-integration", Version: "1"}, &mcp.ClientOptions{
+		ProgressNotificationHandler: func(_ context.Context, r *mcp.ProgressNotificationClientRequest) {
+			if r.Params.ProgressToken == "sync" && r.Params.Progress > 0 {
+				select {
+				case progress <- r.Params.Progress:
+				default:
+				}
+			}
+		},
+	})
 	session, err := client.Connect(ctx, &mcp.CommandTransport{Command: cmd}, nil)
 	must(t, err)
 	defer session.Close()
@@ -108,12 +118,31 @@ func TestMCPAgentToolsOverStdio(t *testing.T) {
 	}
 
 	writeFile(t, file, []byte("second revision contents"))
-	second := waitMCPBackup(t, ctx, session, map[string]any{"source": c.source, "comment": "second MCP backup"})
+	params := &mcp.CallToolParams{Name: "backup", Arguments: map[string]any{"wait": true, "source": c.source, "comment": "second MCP backup"}}
+	params.Meta = mcp.Meta{"progressToken": "sync"}
+	result, err := session.CallTool(ctx, params)
+	must(t, err)
+	if result.IsError {
+		t.Fatalf("sync backup: %v", result.Content)
+	}
+	var second mcpRun
+	data, err := json.Marshal(result.StructuredContent)
+	must(t, err)
+	must(t, json.Unmarshal(data, &second))
+	select {
+	case <-progress:
+	case <-ctx.Done():
+		t.Fatal("missing synchronous progress notification")
+	}
+	polled := callMCP[mcpRun](t, ctx, session, "backup_status", map[string]any{"run_id": second.RunID})
+	if polled.Session.ID != second.Session.ID {
+		t.Fatal("synchronous result differs from saved status")
+	}
 	if second.Status != "completed" || second.Session.ID == first.Session.ID || second.Session.FileCount != 1 || len(second.Session.Sources) != 1 {
 		t.Fatalf("unexpected selected-source result: %+v", second)
 	}
 
-	failed := waitMCPBackup(t, ctx, session, map[string]any{"source": filepath.Join(c.root, "missing")})
+	failed := callMCP[mcpRun](t, ctx, session, "backup", map[string]any{"wait": true, "timeout": 10, "source": filepath.Join(c.root, "missing")})
 	if failed.Status != "failed" || failed.Error == "" || failed.Session.ID != "" {
 		t.Fatalf("missing source should fail without creating a session: %+v", failed)
 	}
@@ -213,6 +242,8 @@ func TestMCPAgentToolsOverStdio(t *testing.T) {
 		tool string
 		args map[string]any
 	}{
+		{"backup", map[string]any{"wait": true, "timeout": -1}},
+		{"backup", map[string]any{"timeout": 1}},
 		{"backup_status", map[string]any{"run_id": "unknown"}},
 		{"list_sessions", map[string]any{"offset": -1}},
 		{"find", map[string]any{"query": "", "directory": "../escape"}},

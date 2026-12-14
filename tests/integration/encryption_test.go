@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/hoba-soft/hoba-light/internal/objectcrypto"
 	"gopkg.in/yaml.v3"
@@ -13,6 +14,7 @@ import (
 
 func TestIntegrationEncryptionAndPlaintextReuse(t *testing.T) {
 	c := newCLI(t)
+	c.timeout = time.Minute
 	writeFile(t, filepath.Join(c.source, "old.txt"), []byte("old plaintext"))
 	c.ok("backup", c.source)
 	old := c.ids('S')[0]
@@ -110,6 +112,8 @@ func TestIntegrationEncryptionAndPlaintextReuse(t *testing.T) {
 
 func TestIntegrationPerSourceEncryption(t *testing.T) {
 	c := newCLI(t)
+	// Trying several passwords against two profiles can exceed 20s on Intel macOS runners.
+	c.timeout = time.Minute
 	pa, e := objectcrypto.NewProfile("source-a")
 	must(t, e)
 	pb, e := objectcrypto.NewProfile("source-b")

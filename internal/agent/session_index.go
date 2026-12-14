@@ -35,7 +35,7 @@ func (s *Agent) referenceFromSession(id string, session Session) (Reference, err
 		seen[rel] = true
 		listing = append(listing, ReferenceFile{ID: fileID, Path: rel, Size: file.Size, Failed: file.Error != ""})
 	}
-	return Reference{Comment: session.Comment, Status: session.CompletionStatus(), Errors: session.Errors, Format: referenceFormat, Directory: session.Directory, Started: session.Started, Session: id, Files: &listing}, nil
+	return Reference{Client: session.Client, Version: session.Version, Comment: session.Comment, Status: session.CompletionStatus(), Errors: session.Errors, Format: referenceFormat, Directory: session.Directory, Started: session.Started, Session: id, Files: &listing}, nil
 }
 
 // Refresh regenerates derived references only; immutable objects are never written.

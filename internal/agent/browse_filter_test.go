@@ -246,13 +246,13 @@ func TestBrowseFilterMatchesFullCommentAndSourceTogether(t *testing.T) {
 }
 
 func TestBrowseEscapeResetsTransientStateBeforeNavigation(t *testing.T) {
-	parent := &browsePage{filter: "parent", compareVersion: &browseVersion{id: "base"}}
+	parent := &browsePage{filter: "parent"}
 	results := &browsePage{filter: "query", searchQuery: "report", sourceOffset: 3}
 	pages := []*browsePage{parent, results}
 	if !resetBrowseState(pages) {
 		t.Fatal("active states were not reset")
 	}
-	if results.filter != "" || results.sourceOffset != 0 || parent.compareVersion != nil {
+	if results.filter != "" || results.sourceOffset != 0 {
 		t.Fatal("transient state remained")
 	}
 	if parent.filter != "parent" || results.searchQuery != "report" {

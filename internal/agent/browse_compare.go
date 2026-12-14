@@ -18,25 +18,85 @@ type browseChange struct {
 
 type browseComparison struct {
 	before, after Reference
+	roots         string
 	changes       map[string]*browseChange
 	dirs          map[string]map[string]browseRow
 }
 
+type browseTarget struct {
+	ref  Reference
+	path string
+	file *browseVersion
+}
+
+func (p *browsePage) target(row browseRow) *browseTarget {
+	if p.comparison != nil || p.details != nil {
+		return nil
+	}
+	if row.session != nil {
+		return &browseTarget{ref: *row.session}
+	}
+	if row.directory != "" && p.session != nil {
+		return &browseTarget{ref: *p.session, path: row.directory}
+	}
+	if v := p.rowVersion(row); v != nil {
+		return &browseTarget{ref: v.ref, path: v.path, file: v}
+	}
+	return nil
+}
+
+func (a *browseTarget) kind() string {
+	if a.file != nil {
+		return "file"
+	}
+	if a.path != "" {
+		return "directory"
+	}
+	return "session"
+}
+
+func (a *browseTarget) matches(b *browseTarget) bool {
+	return b != nil && a.ref.Session == b.ref.Session && a.path == b.path && a.kind() == b.kind() && (a.file == nil || a.file.id == b.file.id)
+}
+
+func (s *Agent) compareSelection(ctx context.Context, a, b *browseTarget, rows, width int) (*browsePage, error) {
+	if a.kind() != b.kind() {
+		return nil, fmt.Errorf("Select another %s or press Esc to reset", a.kind())
+	}
+	if a.file != nil {
+		c := &browseComparison{before: a.ref, after: b.ref}
+		if a.path != b.path {
+			c.roots = a.path + " -> " + b.path
+		}
+		change := &browseChange{path: b.path, mark: "~", before: a.file, after: b.file}
+		return s.browseChangePreview(ctx, c, change, "diff", "", rows, width)
+	}
+	c, err := s.compareBrowseTrees(ctx, a, b)
+	if err != nil {
+		return nil, err
+	}
+	return &browsePage{comparison: c}, nil
+}
+
 // Use the same matching and metadata rules as the diff command, retaining only
 // changed paths for navigation. File content is read when a file is opened.
-func (s *Agent) compareBrowseSessions(ctx context.Context, before, after Reference) (*browseComparison, error) {
-	a, err := s.buildDiffIndex(ctx, diffTarget{id: before.Session})
+func (s *Agent) compareBrowseTrees(ctx context.Context, left, right *browseTarget) (*browseComparison, error) {
+	before, after := left.ref, right.ref
+	a, err := s.buildDiffIndex(ctx, diffTarget{id: before.Session, path: left.path})
 	if err != nil {
 		return nil, err
 	}
 	defer a.close()
-	b, err := s.buildDiffIndex(ctx, diffTarget{id: after.Session})
+	b, err := s.buildDiffIndex(ctx, diffTarget{id: after.Session, path: right.path})
 	if err != nil {
 		return nil, err
 	}
 	defer b.close()
 	c := &browseComparison{before: before, after: after, changes: map[string]*browseChange{}, dirs: map[string]map[string]browseRow{}}
-	mixed := (len(a.session.Sources) == 0) != (len(b.session.Sources) == 0)
+	if left.path != "" {
+		c.roots = left.path + "/ -> " + right.path + "/"
+	}
+	mixed := left.path == "" && ((len(a.session.Sources) == 0) != (len(b.session.Sources) == 0))
 	err = walkDiffIndexes(ctx, a, b, mixed, func(x, y *diffEntry) error {
 		if x != nil && y != nil && sameFileMetadata(x.File, y.File) {
 			return nil
@@ -177,8 +237,4 @@ func (s *Agent) browseChangePreview(ctx context.Context, c *browseComparison, ch
 		preview.starts = append(preview.starts, preview.offset)
 	}
 	return attach(&browsePage{view: mode, preview: preview, rows: lines}), nil
-}
-
-func (p *browsePage) versionList() bool {
-	return p.tree != nil && p.tree.combined && p.file != "" && p.details == nil
 }

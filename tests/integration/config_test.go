@@ -64,7 +64,7 @@ func TestIntegrationInvalidConfiguration(t *testing.T) {
 	if err != nil {
 		t.Fatalf("empty environment did not use default storage: %v %s", err, out)
 	}
-	if _, err = os.Stat(filepath.Join(home, ".hobalight", "store.yaml")); err != nil {
+	if _, err = os.Stat(filepath.Join(home, ".hobalight", "hobalight.conf")); err != nil {
 		t.Fatal(err)
 	}
 
@@ -77,7 +77,7 @@ func TestIntegrationStorageCreatedAutomatically(t *testing.T) {
 		local := *c
 		local.storage = storage
 		local.ok("backup", c.source)
-		if _, err := os.Stat(filepath.Join(storage, "store.yaml")); err != nil {
+		if _, err := os.Stat(filepath.Join(storage, "hobalight.conf")); err != nil {
 			t.Fatal(err)
 		}
 		local.ok("list")
@@ -108,7 +108,7 @@ func TestIntegrationDefaultsWithoutConfig(t *testing.T) {
 		}
 	}
 	example := readFile(t, filepath.Join("..", "..", "configs", "hobalight.conf.example"))
-	if string(config) != string(example) {
+	if string(config) != string(example)+"\nstore_format: 1\n" {
 		t.Fatalf("generated config differs from documented example: %s", config)
 	}
 	c.fails("no backup sources configured", "backup")

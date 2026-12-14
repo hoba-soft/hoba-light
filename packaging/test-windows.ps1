@@ -17,21 +17,21 @@ $root = Join-Path $env:ProgramFiles 'hobalight'
 $previous = "dist-previous/hobalight_0.0.0_windows_$Arch.msi"
 $current = "dist/hobalight_${Version}_windows_$Arch.msi"
 Invoke-Msi '/i' $previous
-Assert-Version (Join-Path $root 'hobalight-agent.exe') '0.0.0'
+Assert-Version (Join-Path $root 'hl.exe') '0.0.0'
 $profileBefore = $env:USERPROFILE
 $testProfile = Join-Path $env:RUNNER_TEMP ('hobalight-profile-' + [Guid]::NewGuid().ToString())
 New-Item -ItemType Directory -Path $testProfile | Out-Null
 try {
     $env:USERPROFILE = $testProfile
-    & (Join-Path $root 'hobalight-agent.exe') info
+    & (Join-Path $root 'hl.exe') info
     if ($LASTEXITCODE -ne 0) { throw 'Installed executable failed' }
     $config = Join-Path $testProfile '.hobalight/hobalight.conf'
     $configBefore = [IO.File]::ReadAllText($config)
     $marker = Join-Path $testProfile '.hobalight/preserve'
     Set-Content $marker 'keep user data'
     Invoke-Msi '/i' $current
-    Assert-Version (Join-Path $root 'hobalight-storage.exe') $Version
-    $combined = Join-Path $root 'hobalight.exe'
+    Assert-Version (Join-Path $root 'hl.exe') $Version
+    $combined = Join-Path $root 'hl.exe'
     $smokeConfig = Join-Path $testProfile 'smoke.yaml'
     $smokeSource = Join-Path $testProfile 'source'
     $smokeRestore = Join-Path $testProfile 'restored'
@@ -47,14 +47,13 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Combined restore failed' }
     $restored = Join-Path $smokeRestore 'example.txt'
     if ((Get-FileHash $example).Hash -ne (Get-FileHash $restored).Hash) { throw 'Combined restore contents differ' }
-    if (-not (Test-Path (Join-Path $root 'hobalight-plugin-fs.exe'))) { throw 'Filesystem plugin missing' }
+    if (@(Get-ChildItem $root -File -Recurse).Count -ne 1) { throw 'Expected only hl.exe' }
     $machinePath = [Environment]::GetEnvironmentVariable('Path', 'Machine') -split ';'
     if (-not ($machinePath | Where-Object { $_.TrimEnd('\') -eq $root })) { throw 'PATH entry missing' }
     if (Test-Path (Join-Path $root 'hobalight.conf')) { throw 'Installer placed an active config beside the executable' }
     if ([IO.File]::ReadAllText($config) -ne $configBefore) { throw 'Upgrade changed config' }
     Invoke-Msi '/x' $current
-    if (Test-Path (Join-Path $root 'hobalight-agent.exe')) { throw 'Uninstall left executable' }
-    if (Test-Path (Join-Path $root 'hobalight-plugin-fs.exe')) { throw 'Uninstall left filesystem plugin' }
+    if (Test-Path (Join-Path $root 'hl.exe')) { throw 'Uninstall left executable' }
     $machinePath = [Environment]::GetEnvironmentVariable('Path', 'Machine') -split ';'
     if ($machinePath | Where-Object { $_.TrimEnd('\') -eq $root }) { throw 'Uninstall left PATH entry' }
     if ([IO.File]::ReadAllText($config) -ne $configBefore -or -not (Test-Path $marker)) { throw 'Uninstall changed user data' }

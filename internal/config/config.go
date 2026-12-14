@@ -235,6 +235,7 @@ const DefaultWorkers = 4
 const DefaultTrashRetentionDays = 30
 
 type Config struct {
+	StoreFormat        *int `yaml:"store_format,omitempty"`
 	originalYAML       []byte
 	Encryption         *objectcrypto.Profile `yaml:"encryption,omitempty"`
 	Passwords          []string              `yaml:"-" json:"-"`

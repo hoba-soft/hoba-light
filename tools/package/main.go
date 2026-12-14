@@ -148,16 +148,16 @@ func build(o options) error {
 	}
 	switch o.targetOS {
 	case "linux":
-		return linuxPackages(o, stage, docs, base, work)
+		return linuxPackages(o, stage, base, work)
 	case "darwin":
-		return macPackage(o, stage, docs, base, work)
+		return macPackage(o, stage, base, work)
 	default:
-		return windowsPackage(o, stage, docs, base, work)
+		return windowsPackage(o, stage, base, work)
 	}
 }
 func documentation() ([]string, error) {
 	// Keep this allowlist explicit: never ship untracked notes from docs/.
-	return []string{"README.md", "LICENSE", "CONTRIBUTING.md", "configs/hobalight.conf.example", "docs/usage.md", "docs/storage-backends.md", "docs/installation.md"}, nil
+	return []string{"README.md", "CHANGELOG.md", "LICENSE", "CONTRIBUTING.md", "configs/hobalight.conf.example", "docs/usage.md", "docs/storage-backends.md", "docs/installation.md"}, nil
 }
 
 func copyFile(from, to string, mode os.FileMode) error {
@@ -251,15 +251,9 @@ func writeArchive(root, name string, windows bool) (err error) {
 	})
 	return errors.Join(walkErr, closeArchive())
 }
-func linuxPackages(o options, stage string, docs []string, base, work string) error {
+func linuxPackages(o options, stage, base, work string) error {
 	contents := []map[string]any{
-		{"src": filepath.Join(stage, "hobalight"), "dst": "/usr/bin/hobalight", "file_info": map[string]any{"mode": 0755}},
-		{"src": filepath.Join(stage, "hobalight-agent"), "dst": "/usr/bin/hobalight-agent", "file_info": map[string]any{"mode": 0755}},
-		{"src": filepath.Join(stage, "hobalight-plugin-fs"), "dst": "/usr/bin/hobalight-plugin-fs", "file_info": map[string]any{"mode": 0755}},
-		{"src": filepath.Join(stage, "hobalight-storage"), "dst": "/usr/bin/hobalight-storage", "file_info": map[string]any{"mode": 0755}},
-	}
-	for _, file := range docs {
-		contents = append(contents, map[string]any{"src": filepath.Join(stage, file), "dst": "/usr/share/doc/hobalight/" + filepath.ToSlash(file), "file_info": map[string]any{"mode": 0644}})
+		{"src": filepath.Join(stage, "hobalight"), "dst": "/usr/bin/hl", "file_info": map[string]any{"mode": 0755}},
 	}
 	config := map[string]any{"name": "hoba-light", "arch": o.arch, "platform": "linux", "version": o.version, "maintainer": "hoba-soft <hoba.soft@proton.me>", "description": "A small command-line backup tool.", "homepage": o.homepage, "license": "MIT", "section": "utils", "contents": contents}
 	data, err := json.MarshalIndent(config, "", "  ")
@@ -282,17 +276,10 @@ func xmlText(value string) string {
 	_ = xml.EscapeText(&b, []byte(value))
 	return b.String()
 }
-func macPackage(o options, stage string, docs []string, base, work string) error {
+func macPackage(o options, stage, base, work string) error {
 	root := filepath.Join(work, "root")
-	for _, name := range []string{"hobalight", "hobalight-agent", "hobalight-storage", "hobalight-plugin-fs"} {
-		if err := copyFile(filepath.Join(stage, name), filepath.Join(root, "usr/local/bin", name), 0755); err != nil {
-			return err
-		}
-	}
-	for _, file := range docs {
-		if err := copyFile(filepath.Join(stage, file), filepath.Join(root, "usr/local/share/doc/hobalight", file), 0644); err != nil {
-			return err
-		}
+	if err := copyFile(filepath.Join(stage, "hobalight"), filepath.Join(root, "usr/local/bin/hl"), 0755); err != nil {
+		return err
 	}
 	component := filepath.Join(work, "component.pkg")
 	if err := run("pkgbuild", "--root", root, "--identifier", "com.hoba-soft.hobalight", "--version", o.version, "--install-location", "/", "--ownership", "recommended", component); err != nil {
@@ -321,46 +308,23 @@ func macPackage(o options, stage string, docs []string, base, work string) error
 // Keep this UpgradeCode across versions, architectures, and repository moves.
 const upgradeCode = "7DC99072-2702-4B24-B2DA-F3EF028BBAA5"
 
-func windowsManifest(o options, stage string, docs []string) string {
-	var b strings.Builder
-	fmt.Fprintf(&b, `<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+func windowsManifest(o options, stage string) string {
+	return fmt.Sprintf(`<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
  <Package Name="Hoba Light" Manufacturer="hoba-soft" Version="%s" UpgradeCode="%s" Scope="perMachine" Compressed="yes">
   <MajorUpgrade DowngradeErrorMessage="A newer version of Hoba Light is already installed." Schedule="afterInstallInitialize"/>
   <MediaTemplate EmbedCab="yes"/>
   <StandardDirectory Id="ProgramFiles6432Folder"><Directory Id="INSTALLFOLDER" Name="hobalight">
-   <Component Id="MainExecutable" Guid="*"><File Id="HobaLightExe" Source="%s" KeyPath="yes"/>
+   <Component Id="MainExecutable" Guid="*"><File Id="HobaLightExe" Name="hl.exe" Source="%s" KeyPath="yes"/>
     <Environment Id="InstallPath" Name="PATH" Value="[INSTALLFOLDER]" Action="set" Part="last" System="yes" Permanent="no"/>
    </Component>
-   <Component Id="CombinedExecutable" Guid="*"><File Id="CombinedExe" Source="%s" KeyPath="yes"/></Component>
-   <Component Id="StorageExecutable" Guid="*"><File Id="StorageExe" Source="%s" KeyPath="yes"/></Component>
-   <Component Id="FSPluginExecutable" Guid="*"><File Id="FSPluginExe" Source="%s" KeyPath="yes"/></Component>
-`, xmlText(o.version), upgradeCode, xmlText(filepath.Join(stage, "hobalight-agent.exe")), xmlText(filepath.Join(stage, "hobalight.exe")), xmlText(filepath.Join(stage, "hobalight-storage.exe")), xmlText(filepath.Join(stage, "hobalight-plugin-fs.exe")))
-	// Preserve documentation paths so relative README links work after install.
-	for _, dir := range []string{".", "configs", "docs"} {
-		if dir != "." {
-			fmt.Fprintf(&b, "<Directory Id=\"Docs_%s\" Name=\"%s\">", dir, dir)
-		}
-		for i, file := range docs {
-			if filepath.ToSlash(filepath.Dir(file)) != dir {
-				continue
-			}
-			fmt.Fprintf(&b, "<Component Id=\"Doc%d\" Guid=\"*\"><File Id=\"DocFile%d\" Source=\"%s\" KeyPath=\"yes\"/></Component>", i, i, xmlText(filepath.Join(stage, file)))
-		}
-		if dir != "." {
-			b.WriteString("</Directory>")
-		}
-	}
-
-	b.WriteString("</Directory></StandardDirectory><Feature Id=\"Complete\" Level=\"1\"><ComponentRef Id=\"MainExecutable\"/><ComponentRef Id=\"StorageExecutable\"/><ComponentRef Id=\"CombinedExecutable\"/><ComponentRef Id=\"FSPluginExecutable\"/>")
-	for i := range docs {
-		fmt.Fprintf(&b, "<ComponentRef Id=\"Doc%d\"/>", i)
-	}
-	b.WriteString("</Feature></Package></Wix>")
-	return b.String()
+  </Directory></StandardDirectory>
+  <Feature Id="Complete" Level="1"><ComponentRef Id="MainExecutable"/></Feature>
+ </Package>
+</Wix>`, xmlText(o.version), upgradeCode, xmlText(filepath.Join(stage, "hobalight.exe")))
 }
-func windowsPackage(o options, stage string, docs []string, base, work string) error {
+func windowsPackage(o options, stage, base, work string) error {
 	manifest := filepath.Join(work, "installer.wxs")
-	if err := os.WriteFile(manifest, []byte(windowsManifest(o, stage, docs)), 0600); err != nil {
+	if err := os.WriteFile(manifest, []byte(windowsManifest(o, stage)), 0600); err != nil {
 		return err
 	}
 	arch := "x64"

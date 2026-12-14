@@ -9,7 +9,7 @@ go vet ./...
 GODEBUG=fips140=only go test -tags hoba_fips -race -count=1 ./...
 ```
 
-With Go Task installed, `task build` builds all three commands and `task check` runs
+With Go Task installed, `task build` builds all four commands and `task check` runs
 all checks. Windows ARM64 tests run without the unsupported race detector.
 Integration tests build and run the real CLI with temporary data.
 
@@ -42,18 +42,21 @@ See [storage design](docs/storage-backends.md) for the backend contract.
 go run ./tools/package --version 1.1.0 --os linux --arch amd64
 ```
 
+Installers ship only `hl` or `hl.exe`. Portable archives include `hobalight`,
+the three component binaries and documentation. When updating the Homebrew tap
+for a release, install only `hobalight` as `hl`.
+
 Output goes to `dist/`. Use `--archive-only` to build archives for other systems.
 Linux installers need nFPM 2.47.0. macOS installers need `pkgbuild` and
 `productbuild` on macOS. Windows MSI builds need .NET and WiX 5.0.2 on Windows.
 
-The same workflow runs in both repositories. Work in `hoba/hoba-light`, then
-copy finished changes to the root of `hoba-light`; also copy the workflow.
-Keep shared files identical. The workflow starts manually and defaults to
-building and testing packages. Enable `publish` on main to tag and publish
-the packages after all six platform jobs pass. A retry can update a draft.
-CI tests install, package replacement and removal on six platforms.
+Develop Hoba Light in this repository. Pushes to `next` and pull
+requests targeting `main` run the full checks on six platforms. Each job tests
+the code, builds packages and verifies installation, upgrade and removal.
+To publish, run the workflow manually on `main` with `publish` enabled.
+Publication waits for all six jobs to pass. A retry can update a draft.
 
-Versions use `<major>.<first-parent commit count>.0`: major `0` in `hoba`, `1` in
-`hoba-light`. Binaries also show the source commit. MSI limits are 255, 255, 65535.
+Main builds use `1.<first-parent commit count>.0`. Branch and pull request
+builds use `1.0.0`. Binaries also show the source commit. MSI limits are 255, 255, 65535.
 Keep package name `hoba-light`, macOS ID `com.hoba-soft.hobalight` and the Windows
 UpgradeCode unchanged so updates replace the installed version.

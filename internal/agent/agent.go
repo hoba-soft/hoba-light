@@ -7,6 +7,7 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 	"time"
@@ -217,14 +218,24 @@ func (s *Agent) walkSessionObjects(visit func(string, error) error) error {
 	}
 	return nil
 }
-func (s *Agent) backupLog() (io.WriteCloser, error) {
+func (s *Agent) backupLog(start time.Time) (io.WriteCloser, error) {
 	if s.logRoot == "" {
 		return discardCloser{}, nil
 	}
 	if err := os.MkdirAll(s.logRoot, 0700); err != nil {
 		return nil, err
 	}
-	return os.CreateTemp(s.logRoot, "backup-*.log")
+	base := start.Format("2006-01-02_15-04-05") + "_" + s.clientName + "_backup"
+	for i := 1; ; i++ {
+		name := base
+		if i > 1 {
+			name = fmt.Sprintf("%s_%d", base, i)
+		}
+		file, err := os.OpenFile(filepath.Join(s.logRoot, name+".log"), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+		if !errors.Is(err, os.ErrExist) {
+			return file, err
+		}
+	}
 }
 
 type discardCloser struct{}

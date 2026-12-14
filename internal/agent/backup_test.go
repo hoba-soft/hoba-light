@@ -131,3 +131,21 @@ func TestCompanionIDUsesOnlyIdentity(t *testing.T) {
 		t.Fatalf("companion ID includes more than identity: %v", session.Files)
 	}
 }
+
+func TestBackupLogNameAndCollision(t *testing.T) {
+	s := &Agent{clientName: "hobalight-agent", logRoot: t.TempDir()}
+	at := time.Date(2026, 12, 14, 17, 43, 17, 0, time.FixedZone("CET", 3600))
+	for _, suffix := range []string{"", "_2"} {
+		f, err := s.backupLog(at)
+		must(t, err)
+		_, err = f.Write([]byte("entry" + suffix))
+		must(t, err)
+		must(t, f.Close())
+	}
+	for _, suffix := range []string{"", "_2"} {
+		file := filepath.Join(s.logRoot, "2026-12-14_17-43-17_hobalight-agent_backup"+suffix+".log")
+		if got := string(readFile(t, file)); got != "entry"+suffix {
+			t.Fatalf("log overwritten: %q", got)
+		}
+	}
+}

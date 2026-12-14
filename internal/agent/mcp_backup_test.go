@@ -13,6 +13,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
 	"github.com/hoba-soft/hoba-light/internal/objectapi"
 	"github.com/hoba-soft/hoba-light/internal/sourceplugin"
 	"github.com/hoba-soft/hoba-light/internal/storage"
@@ -24,7 +26,7 @@ func TestMCPBackupJobsKeepProgressUntilTheSessionIsPublished(t *testing.T) {
 	finish := make(chan struct{})
 	defer jobs.close()
 	workerFinish := finish
-	initial, err := jobs.start(context.Background(), func(_ context.Context, report func(progressUpdate)) (*mcpSession, error) {
+	initial, done, err := jobs.start(context.Background(), func(_ context.Context, report func(progressUpdate)) (*mcpSession, error) {
 		report(progressUpdate{done: 3, total: 4, addedBytes: 51, scanning: true})
 		close(reported)
 		<-workerFinish
@@ -37,23 +39,24 @@ func TestMCPBackupJobsKeepProgressUntilTheSessionIsPublished(t *testing.T) {
 		}
 	}()
 	<-reported
-	progress, err := jobs.status(initial.RunID)
+	req := &mcp.CallToolRequest{Params: &mcp.CallToolParamsRaw{}}
+	progress, err := jobs.wait(context.Background(), initial.RunID, done, time.Millisecond, req)
 	must(t, err)
-	if progress.Status != "running" || progress.Session != nil || progress.Progress.Processed != 3 || progress.Progress.Total != 4 || !progress.Progress.Scanning || progress.Progress.AddedBytes != 51 {
+	if progress.RunID != initial.RunID || progress.Status != "running" || progress.Session != nil || progress.Progress.Processed != 3 || progress.Progress.Total != 4 || !progress.Progress.Scanning || progress.Progress.AddedBytes != 51 {
 		t.Fatalf("unexpected progress: %+v", progress)
 	}
-	if _, err := jobs.start(context.Background(), nil); err == nil {
+	if _, _, err := jobs.start(context.Background(), nil); err == nil {
 		t.Fatal("a second backup should not start while the first is running")
 	}
 	close(finish)
 	finish = nil
 	jobs.close()
-	result, err := jobs.status(initial.RunID)
+	result, err := jobs.wait(context.Background(), initial.RunID, done, 0, req)
 	must(t, err)
 	if result.Status != sessionCompletedWithErrors || result.Session.ID != "saved" || result.Error == "" {
 		t.Fatalf("partial result lost its saved session: %+v", result)
 	}
-	if _, err := jobs.start(context.Background(), nil); err == nil {
+	if _, _, err := jobs.start(context.Background(), nil); err == nil {
 		t.Fatal("starting a backup after closing should fail")
 	}
 }
@@ -125,7 +128,7 @@ func TestMCPBackupKeepsAcknowledgedSessionWhenCacheReadFails(t *testing.T) {
 		}},
 	}
 	defer agent.jobs.close()
-	started, err := agent.backup(context.Background(), mcpBackupArgs{Source: source, Comment: "acked"})
+	started, err := agent.backup(context.Background(), nil, mcpBackupArgs{Source: source, Comment: "acked"})
 	must(t, err)
 	agent.jobs.mu.Lock()
 	done := agent.jobs.active
