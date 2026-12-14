@@ -4,9 +4,6 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
-
-	"github.com/hoba-soft/hoba-light/internal/config"
-	"gopkg.in/yaml.v3"
 )
 
 func TestConcurrentStoreInitialization(t *testing.T) {
@@ -37,12 +34,13 @@ func TestConcurrentStoreInitialization(t *testing.T) {
 			}
 			_, err := readStore(root)
 			must(t, err)
-			want := "store_format: 1\n"
+			name := filepath.Join(root, storeMarker)
 			if state == "config" {
-				want = "storage: .\n\n" + want
-			}
-			if marker := string(readFile(t, filepath.Join(root, storeMarker))); marker != want {
-				t.Fatalf("ready marker changed format: %q", marker)
+				if string(readFile(t, name)) != "storage: .\n" {
+					t.Fatal("modified user config")
+				}
+			} else if _, err := os.Stat(name); !os.IsNotExist(err) {
+				t.Fatalf("created config: %v", err)
 			}
 		})
 	}
@@ -54,7 +52,7 @@ func TestResumeStoreInitialization(t *testing.T) {
 			root := t.TempDir()
 			writeFile(t, filepath.Join(root, storeInitStage, "marker-abandoned"), []byte("format:"))
 			if phase != "staged" {
-				must(t, claimStoreInitialization(root))
+				writeFile(t, filepath.Join(root, storeInitStage, pendingMarker), []byte("format: -1\ninitializing: true\n"))
 				info, err := readStoreInfo(root)
 				must(t, err)
 				if !info.pending() || info.Format == storeFormat {
@@ -90,7 +88,7 @@ func TestStoreInitializationRefusesForeignData(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			root := t.TempDir()
 			if tc.pending {
-				must(t, claimStoreInitialization(root))
+				writeFile(t, filepath.Join(root, storeInitStage, pendingMarker), []byte("format: -1\ninitializing: true\n"))
 			}
 			foreign := filepath.Join(root, filepath.FromSlash(tc.entry))
 			writeFile(t, foreign, []byte("foreign"))
@@ -126,7 +124,7 @@ func TestOpenStorePreservesLegacyReadyMarker(t *testing.T) {
 	}
 }
 
-func TestStoreFormatInSharedConfig(t *testing.T) {
+func TestStorePreservesSharedConfig(t *testing.T) {
 
 	for _, settings := range []string{"# local settings\nstorage: .\nworkers: 7\n", "{storage: ., workers: 7}\n", "storage: .\nworkers: 7\n...\n"} {
 		root := t.TempDir()
@@ -134,10 +132,8 @@ func TestStoreFormatInSharedConfig(t *testing.T) {
 		writeFile(t, name, []byte(settings))
 		_, err := openStore(root)
 		must(t, err)
-		var c config.Config
-		must(t, yaml.Unmarshal(readFile(t, name), &c))
-		if c.StoreFormat == nil || *c.StoreFormat != storeFormat || c.Workers != 7 {
-			t.Fatalf("invalid config: %s", readFile(t, name))
+		if string(readFile(t, name)) != settings {
+			t.Fatal("changed user config")
 		}
 		if _, err := os.Stat(filepath.Join(root, "store.yaml")); !os.IsNotExist(err) {
 			t.Fatalf("unexpected legacy marker: %v", err)
@@ -151,14 +147,29 @@ func TestStoreFormatInSharedConfig(t *testing.T) {
 	}
 }
 
-func TestStoreRejectsUnsupportedConfigFormat(t *testing.T) {
+func TestLayoutWithoutFormatSetting(t *testing.T) {
 	root := t.TempDir()
+	id := hash([]byte("sample")) + "B"
+	writeFile(t, filepath.Join(root, "objects", id[:2], id), []byte("sample"))
+	_, err := readStore(root)
+	must(t, err)
 	name := filepath.Join(root, storeMarker)
-	writeFile(t, name, []byte("store_format: 99\n"))
-	if _, err := openStore(root); err == nil {
-		t.Fatal("accepted unsupported format")
-	}
-	if _, err := os.Stat(filepath.Join(root, "objects")); !os.IsNotExist(err) {
-		t.Fatal("created object directory")
+	writeFile(t, name, []byte("store_format: 1\n"))
+	_, err = openStore(root)
+	must(t, err)
+	must(t, os.Remove(name))
+	_, err = readStore(root)
+	must(t, err)
+}
+func TestRejectForeignLayout(t *testing.T) {
+	for _, entry := range []string{"objects/aa/foreign", "objects/ff/" + hash([]byte("data")) + "F", "objects/info/packs", "objects/ab"} {
+		root := t.TempDir()
+		writeFile(t, filepath.Join(root, entry), []byte("foreign"))
+		if _, err := openStore(root); err == nil {
+			t.Fatalf("adopted %s", entry)
+		}
+		if _, err := readStore(root); err == nil {
+			t.Fatalf("read %s", entry)
+		}
 	}
 }

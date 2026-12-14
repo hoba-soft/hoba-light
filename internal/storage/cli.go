@@ -77,7 +77,7 @@ func RunAs(args []string, name string) error {
 		*path = c.Storage
 	}
 	if !explicit["trash-retention-days"] {
-		*trashDays = c.TrashRetentionDays
+		*trashDays = c.Retention.TrashDays
 	}
 
 	endpoint, endpointErr := objectapi.StorageURL(*path)
@@ -89,7 +89,7 @@ func RunAs(args []string, name string) error {
 		return err
 	}
 	if *trashDays < 1 || *trashDays > 365000 {
-		return errors.New("trash_retention_days must be between 1 and 365000")
+		return errors.New("retention.trash_days must be between 1 and 365000")
 	}
 	retention := c.Retention
 	if explicit["retention-days"] {
@@ -101,7 +101,8 @@ func RunAs(args []string, name string) error {
 	if err := retention.Validate(); err != nil {
 		return err
 	}
-	c.Storage, c.TrashRetentionDays, c.Retention = root, *trashDays, retention
+	retention.TrashDays = *trashDays
+	c.Storage, c.Retention = root, retention
 	if args[0] == "info" {
 		if len(args) != 1 {
 			return errors.New("usage: info")
@@ -138,7 +139,6 @@ func RunAs(args []string, name string) error {
 	}
 	s.crypto.SetPrompt(cfg.ReadObjectPassword)
 	s.retention = retention
-	s.trashRetentionDays = *trashDays
 	s.progress = progressPrinter(os.Stderr)
 	switch args[0] {
 	case "serve":

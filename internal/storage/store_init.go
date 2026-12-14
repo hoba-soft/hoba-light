@@ -8,29 +8,21 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-
-	"github.com/hoba-soft/hoba-light/internal/atomicfile"
-	"gopkg.in/yaml.v3"
 )
 
 const storeInitStage = ".hobalight-init"
 const pendingMarker = "marker-pending"
 
-// A durable pending marker records that initialization was authorized before any
-// object namespace existed. Any opener may finish it, including after a crash.
-func claimStoreInitialization(root string) error {
+// Creating objects is the only persistent initialization step. A concurrent
+// opener winning the mkdir race is handled by re-reading the layout.
+func initializeStore(root string) error {
 	if err := os.MkdirAll(root, 0700); err != nil {
 		return err
 	}
 	if err := checkStoreInitializationContents(root, false); err != nil {
 		return err
 	}
-	marker := storeInfo{Format: initializingStoreFormat, Initializing: true}
-	data, err := encode(marker)
-	if err != nil {
-		return err
-	}
-	return publishStoreFile(root, filepath.Join(root, storeInitStage, pendingMarker), data, nil)
+	return os.Mkdir(filepath.Join(root, "objects"), 0700)
 }
 
 func checkStoreInitializationContents(root string, pending bool) error {
@@ -54,13 +46,7 @@ func checkStoreInitializationContents(root string, pending bool) error {
 	if len(others) == 0 || len(others) == 1 && others[0].Name() == storeMarker && others[0].Type().IsRegular() {
 		return nil
 	}
-	executable, err := os.Executable()
-	if err != nil {
-		return err
-	}
-	rootInfo, rootErr := os.Stat(root)
-	binaryInfo, execErr := os.Stat(filepath.Dir(executable))
-	if execErr != nil || rootErr != nil || !os.SameFile(rootInfo, binaryInfo) {
+	if !isExecutableDirectory(root) {
 		return fmt.Errorf("storage %s is not empty and is not a hobalight store", root)
 	}
 	for _, entry := range others {
@@ -92,45 +78,6 @@ func checkStoreInitStage(dir string) error {
 	return nil
 }
 
-// Add the format once, retaining the user's original comments and settings.
-func publishStoreFormat(root string) error {
-	name := filepath.Join(root, storeMarker)
-	old, err := readPublishedFile(name)
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return err
-	}
-	var doc yaml.Node
-	if err := yaml.Unmarshal(old, &doc); err != nil {
-		return err
-	}
-	field := fmt.Sprintf("store_format: %d\n", storeFormat)
-	data := []byte(field)
-	if len(old) > 0 {
-		data = append(bytes.Clone(old), []byte("\n"+field)...)
-		// A flow mapping or an explicit YAML document end cannot be appended to.
-		var check struct {
-			Format int `yaml:"store_format"`
-		}
-		if err := yaml.Unmarshal(data, &check); err != nil || check.Format != storeFormat {
-			if len(doc.Content) != 1 || doc.Content[0].Kind != yaml.MappingNode {
-				return fmt.Errorf("invalid configuration in %s", name)
-			}
-			mapping := doc.Content[0]
-			for i := 0; i < len(mapping.Content); i += 2 {
-				if mapping.Content[i].Value == "store_format" {
-					return fmt.Errorf("store_format already set in %s", name)
-				}
-			}
-			mapping.Content = append(mapping.Content, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: "store_format"}, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!int", Value: fmt.Sprint(storeFormat)})
-			data, err = yaml.Marshal(&doc)
-			if err != nil {
-				return err
-			}
-		}
-	}
-	return publishStoreFile(root, name, data, old)
-}
-
 func publishStoreFile(root, name string, data, previous []byte) error {
 	dir := filepath.Join(root, storeInitStage)
 	if err := os.Mkdir(dir, 0700); err != nil && !errors.Is(err, os.ErrExist) {
@@ -148,9 +95,7 @@ func publishStoreFile(root, name string, data, previous []byte) error {
 	if err := errors.Join(writeErr, f.Sync(), f.Close()); err != nil {
 		return err
 	}
-	if previous == nil {
-		return retryStoreOperation(func() error { return atomicfile.PublishNew(f.Name(), name) })
-	}
+
 	fi, err := os.Lstat(name)
 	if err != nil {
 		return err
@@ -219,7 +164,7 @@ func finishStoreInitialization(root string) error {
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	return publishStoreFormat(root)
+	return nil
 }
 
 func checkEmptyObjectNamespace(dir string) error {
@@ -243,4 +188,17 @@ func checkEmptyObjectNamespace(dir string) error {
 		return fmt.Errorf("cannot finish storage initialization: %s is not empty", dir)
 	}
 	return nil
+}
+
+func isExecutableDirectory(root string) bool {
+	executable, err := os.Executable()
+	if err != nil {
+		return false
+	}
+	r, err := os.Stat(root)
+	if err != nil {
+		return false
+	}
+	d, err := os.Stat(filepath.Dir(executable))
+	return err == nil && os.SameFile(r, d)
 }

@@ -48,7 +48,7 @@ func (s *Storage) expireTrashMode(now time.Time, reachable map[string]bool, dryR
 	if err != nil {
 		return result, err
 	}
-	days := s.trashRetentionDays
+	days := s.retention.TrashDays
 	if days < 1 {
 		days = defaultTrashRetentionDays
 	}

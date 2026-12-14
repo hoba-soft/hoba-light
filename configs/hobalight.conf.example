@@ -31,3 +31,9 @@ chunking:
 
 # Patterns relative to each source, e.g. ["*.log", "cache/", "/temp/"].
 exclude: []
+
+# Zero keeps all sessions. Trash expires only when gc runs.
+retention:
+  days: 0
+  sessions: 0
+  trash_days: 30

@@ -15,7 +15,7 @@ func SelectTransport(endpoint string) (agent.Transport, error) {
 		return agent.Transport{}, err
 	}
 	if address != nil {
-		return agent.HTTPTransport(endpoint)
+		return agent.HTTPTransport(), nil
 	}
 	return agent.Transport{Name: "pipe", Connect: connectEmbedded}, nil
 }

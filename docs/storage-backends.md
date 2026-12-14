@@ -7,8 +7,10 @@ deletion, retention, GC and integrity checks. Their packages do not import
 one another. The installed `hl` command composes both. The portable archive
 also includes separate commands for testing the component boundaries.
 
-Both `hl` and `hobalight-agent` use the same local pipe or HTTP(S) transport.
-URL base paths are supported. A standalone server:
+Both `hl` and `hobalight-agent` select the transport from `storage`.
+A local path uses the embedded pipe. An HTTP(S) URL uses the network client
+and can include a base path. The server requires a local storage path and
+serves HTTP. Start it with
 
 ```sh
 hl --storage /path/to/repository serve --listen 127.0.0.1:55000
@@ -49,7 +51,6 @@ saved backup. Storage reads session objects directly, independently of the cache
 ## Format
 
 ```text
-hobalight.conf                  store_format (legacy stores use store.yaml)
 objects/<first two hash chars>/<hash>B
 objects/<first two hash chars>/<hash>F
 objects/<first two hash chars>/<hash>S

@@ -141,7 +141,7 @@ func testMCPShutdownDoesNotWaitForBlockedStdout(t *testing.T, notify string) {
 	c.ok("backup", c.source)
 	fileID := c.ids('F')[0]
 	config := filepath.Join(c.root, "output.conf")
-	yamlFile(t, config, Config{Storage: c.storage, Transport: "pipe"})
+	yamlFile(t, config, Config{Storage: c.storage})
 
 	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
 	defer cancel()

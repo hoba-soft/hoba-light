@@ -1,7 +1,14 @@
 # Hoba Light changelog
 
-## Unreleased
+## 1.9.0
 
+- Set `retention.trash_days` alongside `days` and `sessions`. The default
+  stays at 30 days. The old `trash_retention_days` setting still works.
+- Remove `transport` and `storage_binary` from existing configs. The
+  `storage` path or URL determines how clients connect.
+- New stores use the object layout without a format setting or a separate
+  config. Upgrade all clients before removing old store markers. Version
+  1.8 needs `store_format: 1` and earlier versions need `store.yaml`.
 - GitHub Releases now show the changes for that version from this file.
 - macOS packages and portable archives now target Apple Silicon only. Intel
   Mac users can still download version 1.8.0. Linux and Windows continue

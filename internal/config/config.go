@@ -81,7 +81,13 @@ chunking:
 
 # Patterns relative to each source, e.g. ["*.log", "cache/", "/temp/"].
 exclude: []
-`, DefaultWorkers)
+
+# Zero keeps all sessions. Trash expires only when gc runs.
+retention:
+  days: 0
+  sessions: 0
+  trash_days: %d
+`, DefaultWorkers, DefaultTrashRetentionDays)
 	return name, errors.Join(writeErr, f.Close())
 }
 
@@ -98,21 +104,20 @@ func LoadAt(name, binaryDirectory string) (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
-	c := Config{TrashRetentionDays: DefaultTrashRetentionDays, Storage: ".", Workers: DefaultWorkers, Path: name, Sources: map[string]string{}}
+	c := Config{Storage: ".", Workers: DefaultWorkers, Path: name, Sources: map[string]string{}}
 	b, err := os.ReadFile(name)
 	if err != nil {
 		return c, err
 	}
-	// Reject unknown keys so a typo cannot silently drop a setting.
-	if err := decodeYAMLDocument(bytes.NewReader(b), &c, true); err != nil && !errors.Is(err, io.EOF) {
-		return c, fmt.Errorf("%s: %w", name, err)
+	if err := c.decodeSettings(b); err != nil {
+		return c, err
 	}
 	c.originalYAML = b
 	var fields map[string]yaml.Node
 	if err := yaml.Unmarshal(b, &fields); err != nil {
 		return c, err
 	}
-	for _, key := range []string{"storage", "directories", "workers", "chunking", "exclude", "trash_retention_days", "retention"} {
+	for _, key := range []string{"storage", "directories", "workers", "chunking", "exclude", "retention"} {
 		c.Sources[key] = "default"
 		if node, ok := fields[key]; ok && node.Tag != "!!null" {
 			c.Sources[key] = "config"
@@ -135,16 +140,20 @@ func LoadAt(name, binaryDirectory string) (Config, error) {
 			return c, fmt.Errorf("HOBALIGHT_WORKERS must be a positive integer: %w", err)
 		}
 	}
+	if value, ok := os.LookupEnv("HOBALIGHT_RETENTION"); ok {
+		var override model.Retention
+		if err := decodeYAMLDocument(strings.NewReader(value), &override, true); err != nil {
+			return c, fmt.Errorf("HOBALIGHT_RETENTION: %w", err)
+		}
+		if override.TrashDays == 0 {
+			override.TrashDays = c.Retention.TrashDays
+		}
+		c.Retention = override
+	}
 	if value, ok := os.LookupEnv("HOBALIGHT_TRASH_RETENTION_DAYS"); ok {
-		c.TrashRetentionDays, err = strconv.Atoi(value)
+		c.Retention.TrashDays, err = strconv.Atoi(value)
 		if err != nil {
 			return c, fmt.Errorf("HOBALIGHT_TRASH_RETENTION_DAYS must be a positive integer: %w", err)
-		}
-	}
-	if value, ok := os.LookupEnv("HOBALIGHT_RETENTION"); ok {
-		c.Retention = model.Retention{}
-		if err := decodeYAMLDocument(strings.NewReader(value), &c.Retention, true); err != nil {
-			return c, fmt.Errorf("HOBALIGHT_RETENTION: %w", err)
 		}
 	}
 	if value, ok := os.LookupEnv("HOBALIGHT_CHUNKING"); ok {
@@ -165,8 +174,8 @@ func LoadAt(name, binaryDirectory string) (Config, error) {
 	if err := c.Retention.Validate(); err != nil {
 		return c, err
 	}
-	if c.TrashRetentionDays < 1 || c.TrashRetentionDays > 365000 {
-		return c, errors.New("trash_retention_days must be between 1 and 365000")
+	if c.Retention.TrashDays < 1 || c.Retention.TrashDays > 365000 {
+		return c, errors.New("retention.trash_days must be between 1 and 365000")
 	}
 	if value, ok := os.LookupEnv("HOBALIGHT_EXCLUDE"); ok {
 		if err := decodeYAMLDocument(strings.NewReader(value), &c.Exclude, false); err != nil && !errors.Is(err, io.EOF) {
@@ -214,6 +223,28 @@ func LoadAt(name, binaryDirectory string) (Config, error) {
 	return c, err
 }
 
+func (c *Config) decodeSettings(b []byte) error {
+	// Reject unknown keys so a typo cannot silently drop a setting.
+	// Version 1.8 wrote this header into shared configs. It is not a user setting.
+	document := struct {
+		*Config         `yaml:",inline"`
+		LegacyTrashDays *int      `yaml:"trash_retention_days"`
+		IgnoredHeader   yaml.Node `yaml:"store_format"`
+	}{Config: c}
+	if err := decodeYAMLDocument(bytes.NewReader(b), &document, true); err != nil && !errors.Is(err, io.EOF) {
+		return fmt.Errorf("%s: %w", c.Path, err)
+	}
+	if document.LegacyTrashDays != nil {
+		if c.Retention.TrashDays != 0 {
+			return errors.New("use only retention.trash_days or trash_retention_days")
+		}
+		c.Retention.TrashDays = *document.LegacyTrashDays
+	} else if c.Retention.TrashDays == 0 {
+		c.Retention.TrashDays = DefaultTrashRetentionDays
+	}
+	return nil
+}
+
 func decodeYAMLDocument(input io.Reader, target any, knownFields bool) error {
 	decoder := yaml.NewDecoder(input)
 	decoder.KnownFields(knownFields)
@@ -235,19 +266,15 @@ const DefaultWorkers = 4
 const DefaultTrashRetentionDays = 30
 
 type Config struct {
-	StoreFormat        *int `yaml:"store_format,omitempty"`
-	originalYAML       []byte
-	Encryption         *objectcrypto.Profile `yaml:"encryption,omitempty"`
-	Passwords          []string              `yaml:"-" json:"-"`
-	Chunking           Chunking              `yaml:"chunking,omitempty"`
-	Transport          string                `yaml:"transport,omitempty"`
-	StorageBinary      string                `yaml:"storage_binary,omitempty"`
-	Retention          model.Retention       `yaml:"retention,omitempty"`
-	TrashRetentionDays int                   `yaml:"trash_retention_days,omitempty"`
-	Path               string                `yaml:"-"`
-	Sources            map[string]string     `yaml:"-"`
-	Exclude            []string              `yaml:"exclude,omitempty"`
-	Workers            int                   `yaml:"workers,omitempty"`
-	Storage            string                `yaml:"storage"`
-	Directories        []Source              `yaml:"directories"`
+	originalYAML []byte
+	Encryption   *objectcrypto.Profile `yaml:"encryption,omitempty"`
+	Passwords    []string              `yaml:"-" json:"-"`
+	Chunking     Chunking              `yaml:"chunking,omitempty"`
+	Retention    model.Retention       `yaml:"retention,omitempty"`
+	Path         string                `yaml:"-"`
+	Sources      map[string]string     `yaml:"-"`
+	Exclude      []string              `yaml:"exclude,omitempty"`
+	Workers      int                   `yaml:"workers,omitempty"`
+	Storage      string                `yaml:"storage"`
+	Directories  []Source              `yaml:"directories"`
 }

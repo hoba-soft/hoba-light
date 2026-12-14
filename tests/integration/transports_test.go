@@ -142,3 +142,22 @@ func startStorageBinary(t *testing.T, binary, path string) string {
 	must(t, err)
 	return strings.TrimSpace(url)
 }
+
+func TestStorageEndpointSelectsTransport(t *testing.T) {
+	c := newCLI(t)
+	for _, binary := range []string{testBinary, standaloneAgentBinary} {
+		c.binary = binary
+		for endpoint, transport := range map[string]string{c.storage: "pipe", "http://127.0.0.1:55000": "http", "https://example.test/backup": "http"} {
+			out, err := c.command(map[string]string{"HOBALIGHT_STORAGE": endpoint}, "info")
+			must(t, err)
+			requireOutput(t, out, "transport: "+transport)
+		}
+	}
+	for _, binary := range []string{testBinary, storageBinary} {
+		c.binary = binary
+		out, err := c.command(map[string]string{"HOBALIGHT_STORAGE": "https://example.test/backup"}, "serve")
+		if err == nil || !strings.Contains(out, "requires a local repository path") {
+			t.Fatalf("%s accepted remote storage: %v %s", binary, err, out)
+		}
+	}
+}

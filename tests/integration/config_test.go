@@ -77,8 +77,8 @@ func TestIntegrationStorageCreatedAutomatically(t *testing.T) {
 		local := *c
 		local.storage = storage
 		local.ok("backup", c.source)
-		if _, err := os.Stat(filepath.Join(storage, "hobalight.conf")); err != nil {
-			t.Fatal(err)
+		if _, err := os.Stat(filepath.Join(storage, "hobalight.conf")); !os.IsNotExist(err) {
+			t.Fatalf("unexpected config in separate storage: %v", err)
 		}
 		local.ok("list")
 	}
@@ -108,7 +108,7 @@ func TestIntegrationDefaultsWithoutConfig(t *testing.T) {
 		}
 	}
 	example := readFile(t, filepath.Join("..", "..", "configs", "hobalight.conf.example"))
-	if string(config) != string(example)+"\nstore_format: 1\n" {
+	if string(config) != string(example) {
 		t.Fatalf("generated config differs from documented example: %s", config)
 	}
 	c.fails("no backup sources configured", "backup")

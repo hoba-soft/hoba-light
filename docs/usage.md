@@ -228,7 +228,7 @@ hl gc
 `verify` checks saved data. `--repair` looks for valid copies in storage trash. It never reads original source files. `hl refresh` rebuilds the agent’s local session cache.
 
 Deletion asks for confirmation and moves data to trash. `gc` collects unused
-data and permanently removes trash older than `trash_retention_days` (default 30).
+data and permanently removes trash older than `retention.trash_days` (default 30).
 Use `--dry-run` to preview changes.
 
 After a crash, a `.backup-*` file or `.gc.lock` directory may block operations.
@@ -239,6 +239,19 @@ Filter sessions by their creation day in local time with `--date YYYY-MM-DD` on
 `list`, `find`, `history` or `browse`. For example, `hl list --date 2026-11-07`.
 File modification dates do not affect this filter. Stored timestamps and logs
 stay in UTC; display and date filtering use the computer's local time zone.
+
+Set all retention limits together in `hobalight.conf`:
+
+```yaml
+retention:
+  days: 0
+  sessions: 0
+  trash_days: 30
+```
+
+These defaults keep every session. Set `trash_days` to 1–365000 days.
+The old top-level `trash_retention_days` is still accepted. Do not set both.
+The dedicated trash environment variable overrides `HOBALIGHT_RETENTION`.
 
 Optional session retention is applied only by `gc` (also shown by `gc --dry-run`):
 
@@ -257,7 +270,7 @@ sessions in each status: completed, completed with errors, and failed.
 A combined session uses each source's own status and is kept while any
 source needs it. Days mean elapsed 24-hour periods. Omit a rule or use `0`
 to disable it; both disabled keeps all sessions. Removed sessions
-and unused objects go to trash, subject to `trash_retention_days`. If a
+and unused objects go to trash, subject to `retention.trash_days`. If a
 reachable active blob fails its checksum, GC keeps its expired trash copies
 available for `verify --repair`.
 
@@ -274,12 +287,15 @@ Log names use local time, the client executable and the command, for example
 `2026-12-14_17-43-17_hl_backup.log`. A second log in the same second gets
 the suffix `_2`. Timestamps inside the log use UTC.
 
-New repositories record `store_format: 1` in the repository root's
-`hobalight.conf`. Keep this field when editing settings. With `storage: .`,
-this is the same file that holds your preferences. For a separate disk
-or server, the format stays with the objects. Existing repositories with
-`store.yaml` continue to work. Earlier clients require that file and cannot
-read the new setting.
+A filesystem path selects the embedded storage over a pipe. An HTTP(S)
+URL selects the remote service. Remove `transport` and `storage_binary`
+from old configuration files before upgrading.
+
+Hoba Light checks the layout of `objects/` when opening a store. A separate
+storage directory needs no configuration file. Clients can still read
+older stores. Keep `store_format: 1` while using 1.8 clients and keep
+`store.yaml` for earlier versions. Upgrade all clients before creating
+a store without those markers.
 
 Commands print results and exit. `view --mode auto|text|hex` prints file content
 to stdout without reading keyboard input; use a shell pager if needed.

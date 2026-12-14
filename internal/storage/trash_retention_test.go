@@ -35,7 +35,7 @@ func TestTrashRetention(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	s.trashRetentionDays = 2
+	s.retention.TrashDays = 2
 	n, err = s.expireTrash(now)
 	must(t, err)
 	if n != 1 {
@@ -143,7 +143,7 @@ func TestGeneratedConfigOmitsTrashRetentionSetting(t *testing.T) {
 	}
 	c, err := config.LoadAt(name, t.TempDir())
 	must(t, err)
-	if c.TrashRetentionDays != 30 {
-		t.Fatal(c.TrashRetentionDays)
+	if c.Retention.TrashDays != 30 {
+		t.Fatal(c.Retention.TrashDays)
 	}
 }

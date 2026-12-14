@@ -15,7 +15,7 @@ func TestInfoStorageCLI(t *testing.T) {
 	c.ok("backup", c.source)
 	writeFile(t, filepath.Join(c.storage, "trash", "example"), []byte("trash"))
 	out := c.ok("info")
-	requireOutput(t, out, "Sessions: 1", "Active objects: 3,", "Trash: 1 files, 5 B", "Total stored:", "working_directory:", "executable:", "restore_default:", "trash_retention_days: 30", strconv.Quote(c.storage))
+	requireOutput(t, out, "Sessions: 1", "Active objects: 3,", "Trash: 1 files, 5 B", "Total stored:", "working_directory:", "executable:", "restore_default:", "trash_days: 30", strconv.Quote(c.storage))
 	c.fails("usage: info", "info", "extra")
 	// A broken config must not prevent help from being displayed.
 	bad := filepath.Join(c.root, "broken.conf")
@@ -35,7 +35,7 @@ func TestInfoAgentCLI(t *testing.T) {
 	root := t.TempDir()
 	storage := filepath.Join(root, "unopened-store")
 	config := filepath.Join(root, "hobalight.conf")
-	yamlFile(t, config, Config{Storage: storage, Transport: "pipe"})
+	yamlFile(t, config, Config{Storage: storage})
 	command := exec.Command(standaloneAgentBinary, "--config", config, "info")
 	for _, entry := range command.Environ() {
 		if !strings.HasPrefix(strings.ToUpper(entry), "HOBALIGHT_") {
@@ -122,7 +122,7 @@ func TestSharedClientState(t *testing.T) {
 			t.Fatal(dir, err)
 		}
 	}
-	requireOutput(t, run(storageBinary, "info"), "trash_retention_days: 17", "Sessions: 2")
-	requireOutput(t, run(installed, "storage-info"), "trash_retention_days: 17", "Sessions: 2")
+	requireOutput(t, run(storageBinary, "info"), "trash_days: 17", "Sessions: 2")
+	requireOutput(t, run(installed, "storage-info"), "trash_days: 17", "Sessions: 2")
 	requireOutput(t, run(installed, "serve", "--help"), "Usage: hl ")
 }

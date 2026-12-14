@@ -94,7 +94,7 @@ func TestViewDoesNotWaitForKeyboard(t *testing.T) {
 			cmd.Env = append(cmd.Env, entry)
 		}
 	}
-	cmd.Env = append(cmd.Env, "HOBALIGHT_STORAGE="+c.storage, "HOBALIGHT_STORAGE_BINARY="+storageBinary, "HOME="+filepath.Join(c.root, "home"), "USERPROFILE="+filepath.Join(c.root, "home"))
+	cmd.Env = append(cmd.Env, "HOBALIGHT_STORAGE="+c.storage, "HOME="+filepath.Join(c.root, "home"), "USERPROFILE="+filepath.Join(c.root, "home"))
 	input, err := cmd.StdinPipe()
 	must(t, err)
 	defer input.Close() // Keep stdin open and send no keys or EOF.
