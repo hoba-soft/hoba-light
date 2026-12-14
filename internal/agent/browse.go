@@ -20,6 +20,7 @@ import (
 )
 
 type browseRow struct {
+	calendar               *browsePage
 	sourceLines            []string
 	sources                []string
 	label, directory, file string
@@ -28,24 +29,26 @@ type browseRow struct {
 }
 
 type browsePage struct {
-	searchQuery  string
-	showSources  bool
-	sourceOffset int
-	baseRows     []browseRow
-	filter       string
-	comparison   *browseComparison
-	change       *browseChange
-	side         string
-	title        string
-	dir          string
-	file         string
-	tree         *browseTree
-	rows         []browseRow
-	selected     int
-	details      *browseVersion
-	view         string
-	session      *Reference
-	preview      *browseContent
+	calendarLevel bool
+	day           bool
+	searchQuery   string
+	showSources   bool
+	sourceOffset  int
+	baseRows      []browseRow
+	filter        string
+	comparison    *browseComparison
+	change        *browseChange
+	side          string
+	title         string
+	dir           string
+	file          string
+	tree          *browseTree
+	rows          []browseRow
+	selected      int
+	details       *browseVersion
+	view          string
+	session       *Reference
+	preview       *browseContent
 }
 
 type browseTree struct {
@@ -102,7 +105,11 @@ func browseParent(name string) string {
 }
 
 func browseSessionLabel(ref Reference) string {
-	label := sessionLabel(ref)
+	label := sessionTime(ref)
+	if _, clock, ok := strings.Cut(label, " "); ok {
+		label = clock
+	}
+	label += commentSuffix(ref.Comment)
 	switch ref.Status {
 	case sessionFailed:
 		label += "  [failed]"
@@ -263,7 +270,7 @@ type browseKey struct {
 	err error
 }
 
-func (s *Agent) browse(parent context.Context, input *os.File, output *os.File) error {
+func (s *Agent) browse(parent context.Context, input *os.File, output *os.File, start string) error {
 	ctx, cancel := context.WithCancel(parent)
 	defer cancel()
 	fmt.Fprintln(output, "Loading sessions…")
@@ -298,9 +305,18 @@ func (s *Agent) browse(parent context.Context, input *os.File, output *os.File) 
 		defer fmt.Fprint(output, "\x1b[?25h\x1b[?1049l")
 	}
 	var compareBase *browseTarget
-	sessions := &browsePage{title: "Session", baseRows: []browseRow{}}
-	for _, ref := range refs {
-		sessions.baseRows = append(sessions.baseRows, browseRow{label: browseSessionLabel(ref), session: &ref, sources: sourcePaths[ref.Session], sourceLines: browseSourceTree(sourcePaths[ref.Session])})
+	calendar, err := browseCalendar(refs, sourcePaths, start)
+	if err != nil {
+		return err
+	}
+	sessions := calendar[0]
+	if strings.Count(strings.TrimSuffix(start, "/"), "/") == 3 {
+		day := calendar[len(calendar)-1]
+		first, err := s.browseSessionPage(*day.baseRows[day.selected].session, "")
+		if err != nil {
+			return err
+		}
+		calendar = append(calendar, first)
 	}
 
 	reader := bufio.NewReader(input)
@@ -329,7 +345,7 @@ func (s *Agent) browse(parent context.Context, input *os.File, output *os.File) 
 	combined := newBrowseTree()
 	combined.combined = true
 	treeRoot := &browsePage{title: "File tree", tree: combined}
-	pages := []*browsePage{sessions}
+	pages := calendar
 	var updates <-chan browseBatch
 	loaded, failed := 0, 0
 	started, complete, dirty := false, false, false
@@ -354,7 +370,7 @@ func (s *Agent) browse(parent context.Context, input *os.File, output *os.File) 
 		const clearLine = "\x1b[K"
 		page := pages[len(pages)-1]
 		page.refresh()
-		showSourceTree := page == sessions && page.sourcesVisible(entry != nil && !finding)
+		showSourceTree := page.day && page.sourcesVisible(entry != nil && !finding)
 		width, height := 100, 24
 		if interactive {
 			if wantMouse := page.preview != nil; wantMouse != mouseEnabled {
@@ -388,7 +404,7 @@ func (s *Agent) browse(parent context.Context, input *os.File, output *os.File) 
 			}
 			frame.WriteString(value + "\r\n")
 		}
-		inSession := pages[0] == sessions && len(pages) > 1 && pages[1].session != nil && page.comparison == nil && page.searchQuery == ""
+		inSession := pages[0] == sessions && page.session != nil && page.comparison == nil && page.searchQuery == ""
 		headers := []string{displayPath(page.title, width)}
 		if pages[0] == treeRoot && page.details == nil && page.searchQuery == "" {
 			location := browseAbsolutePath(page.dir)
@@ -412,9 +428,9 @@ func (s *Agent) browse(parent context.Context, input *os.File, output *os.File) 
 				relative = page.details.path + " — " + page.view
 				fileHash = fmt.Sprintf("File %.8s", page.details.id)
 			} else {
-				ref = pages[1].session
+				ref = page.session
 			}
-			date := "Session " + sessionTime(*ref)
+			date := "Session " + browseDatePath(*ref)
 			breadcrumb := fmt.Sprintf("%.8s", ref.Session)
 			if relative != "" {
 				breadcrumb += "/" + relative
@@ -512,7 +528,7 @@ func (s *Agent) browse(parent context.Context, input *os.File, output *os.File) 
 		if len(page.rows) > 0 && page.target(page.rows[page.selected]) != nil {
 			commands = append(commands, "d Compare / clear base")
 		}
-		if page == sessions {
+		if page.day {
 			if page.filter == "" {
 				if page.showSources {
 					commands = append(commands, "s Hide sources")
@@ -783,7 +799,7 @@ func (s *Agent) browse(parent context.Context, input *os.File, output *os.File) 
 			}
 			switch event.key {
 			case "s":
-				if page == sessions && page.filter == "" {
+				if page.day && page.filter == "" {
 					page.showSources = !page.showSources
 					page.sourceOffset = 0
 				}
@@ -823,16 +839,24 @@ func (s *Agent) browse(parent context.Context, input *os.File, output *os.File) 
 					page.preview.close()
 				}
 				if pages[0] == sessions {
+					calendar = pages[:1]
+					for _, p := range pages[1:] {
+						if p.calendarLevel {
+							calendar = pages[:len(calendar)+1]
+						} else {
+							break
+						}
+					}
 					pages = []*browsePage{treeRoot}
 					if !started {
 						updates = s.streamBrowseTree(ctx, refs)
 						started = true
 					}
 				} else {
-					pages = []*browsePage{sessions}
+					pages = calendar
 				}
 			case "pageup", "pagedown":
-				if page == sessions && page.sourcesVisible(false) && len(page.rows) > 0 {
+				if page.day && page.sourcesVisible(false) && len(page.rows) > 0 {
 					step := max(1, previewRows-3)
 					if event.key == "pageup" {
 						step = -step
@@ -895,6 +919,8 @@ func (s *Agent) browse(parent context.Context, input *os.File, output *os.File) 
 					row := page.rows[page.selected]
 					version := page.selectedVersion()
 					switch {
+					case row.calendar != nil:
+						pages = append(pages, row.calendar)
 					case row.session != nil:
 						fmt.Fprint(output, "Loading session…\r\n")
 						var next *browsePage

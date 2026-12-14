@@ -19,6 +19,9 @@ func browseMatches(text, query string) bool {
 }
 
 func browseRowKey(row browseRow) string {
+	if row.calendar != nil {
+		return row.calendar.title
+	}
 	if row.session != nil {
 		return "session:" + row.session.Session
 	}
@@ -45,7 +48,7 @@ func (p *browsePage) refresh() {
 				text += " " + row.version.path + " " + row.version.ref.Directory + " " + row.version.ref.Comment
 			}
 			if row.session != nil {
-				text += " " + row.session.Session + " " + row.session.Comment
+				text += " " + sessionTime(*row.session) + " " + row.session.Session + " " + row.session.Comment
 				var sources []string
 				for _, source := range row.sources {
 					if browseMatches(text+" "+source, p.filter) {

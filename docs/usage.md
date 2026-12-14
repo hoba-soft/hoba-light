@@ -25,8 +25,12 @@ Single-source sessions keep paths relative to the original directory.
 Combined sessions use `root/` for Unix paths, `drive/C/` for Windows drives
 and `unc/` for Windows network paths. Existing sessions keep their layout.
 
-Run `hl browse` for sessions from newest to oldest. Press Enter
-to open a session and Tab to switch to the combined file tree. The tree fills
+Run `hl browse` to explore sessions by local year, month, day and time,
+newest first. The browser skips shared levels on startup. Press Left to
+go up a level. Start at any level with `hl browse 2026/12/14` or open a
+unique session with `hl browse 2026/12/14/18:16:01`. If multiple sessions
+share a second, open the day and choose by hash. Press Enter
+to open a group or session and Tab to switch to the combined file tree. The tree fills
 in as sessions load. In a session, select a file. In the combined tree, open
 a file and select a version. Press Enter to preview it, `r` to restore it,
 or `o` to restore it and open it in the default application.

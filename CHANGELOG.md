@@ -1,7 +1,9 @@
 # Hoba Light changelog
 
-## 1.9.0
+## 1.9.0 (2026-12-14)
 
+- Browse sessions by local year, month, day and time. Open a date directly
+  with `hl browse 2026/12/14` or append `/HH:MM:SS` to open a session.
 - Set `retention.trash_days` alongside `days` and `sessions`. The default
   stays at 30 days. The old `trash_retention_days` setting still works.
 - **Before upgrading**, move your config into the local repository and
