@@ -63,7 +63,9 @@ func (s *Storage) expireTrashMode(now time.Time, reachable map[string]bool, dryR
 		if !strings.HasPrefix(name[66:], "trashed-") {
 			if dryRun {
 				if verbose {
-					fmt.Fprintf(output, "Would start trash retention: %s\n", browserText(name))
+					if _, err := fmt.Fprintf(output, "Would start trash retention: %s\n", browserText(name)); err != nil {
+						return result, err
+					}
 				}
 				continue
 			}
@@ -87,7 +89,9 @@ func (s *Storage) expireTrashMode(now time.Time, reachable map[string]bool, dryR
 			if !checked {
 				if err := s.checkStoredRecovery(id, objectKey(id), nil); err != nil {
 					keep = true
-					fmt.Fprintf(output, "Keeping trash copies of %s for repair: cannot verify active blob: %s\n", id, browserText(err.Error()))
+					if _, err := fmt.Fprintf(output, "Keeping trash copies of %s for repair: cannot verify active blob: %s\n", id, browserText(err.Error())); err != nil {
+						return result, err
+					}
 				}
 				keepBlobCopies[id] = keep
 			}
@@ -103,7 +107,9 @@ func (s *Storage) expireTrashMode(now time.Time, reachable map[string]bool, dryR
 			result.bytes += info.Size()
 			result.objects++
 			if verbose {
-				fmt.Fprintf(output, "Would delete trash/%s\n", browserText(name))
+				if _, err := fmt.Fprintf(output, "Would delete trash/%s\n", browserText(name)); err != nil {
+					return result, err
+				}
 			}
 			continue
 		}
@@ -113,7 +119,9 @@ func (s *Storage) expireTrashMode(now time.Time, reachable map[string]bool, dryR
 		result.objects++
 		result.bytes += info.Size()
 		if verbose {
-			fmt.Fprintf(output, "Deleted trash/%s\n", browserText(name))
+			if _, err := fmt.Fprintf(output, "Deleted trash/%s\n", browserText(name)); err != nil {
+				return result, err
+			}
 		}
 	}
 	return result, nil

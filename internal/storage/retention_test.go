@@ -42,6 +42,14 @@ func retentionObjectIDs(t *testing.T, s *Storage) []string {
 	}))
 	return ids
 }
+func plannedExpirations(s *Storage, now time.Time) ([]retentionSession, error) {
+	plan, err := s.planGC(now)
+	if err != nil {
+		return nil, err
+	}
+	return plan.expired, nil
+}
+
 func TestRetentionRules(t *testing.T) {
 	now := time.Date(2026, 11, 7, 12, 0, 0, 0, time.UTC)
 	root := t.TempDir()
@@ -63,7 +71,7 @@ func TestRetentionRules(t *testing.T) {
 		{Retention{Days: 2, Sessions: 1}, []string{old, bOld}},
 	} {
 		s.retention = tc.policy
-		expired, err := s.expiredSessions(retentionObjectIDs(t, s), now)
+		expired, err := plannedExpirations(s, now)
 		must(t, err)
 		got := map[string]bool{}
 		for _, session := range expired {
@@ -262,13 +270,13 @@ func TestCombinedRetentionKeepsEverySourceCovered(t *testing.T) {
 	seedRetentionSession(t, s, a, now.Add(-time.Hour), "new", false)
 	writeRun(now, sessionFailed, sessionFailed)
 	s.retention = Retention{Sessions: 1}
-	expired, err := s.expiredSessions(retentionObjectIDs(t, s), now)
+	expired, err := plannedExpirations(s, now)
 	must(t, err)
 	if len(expired) != 1 || expired[0].id != oldA {
 		t.Fatalf("combined run must preserve the last usable backup for b: %+v", expired)
 	}
 	seedRetentionSession(t, s, b, now.Add(-time.Minute), "new", false)
-	expired, err = s.expiredSessions(retentionObjectIDs(t, s), now)
+	expired, err = plannedExpirations(s, now)
 	must(t, err)
 	if len(expired) != 2 || expired[0].id != combined && expired[1].id != combined {
 		t.Fatalf("combined run should expire once every source has a newer usable snapshot: %+v", expired)

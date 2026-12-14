@@ -94,7 +94,7 @@ func (s *Agent) failedFile(name string, info os.FileInfo, cause error) (string, 
 }
 
 func (s *Agent) backupFileTracked(name string, info os.FileInfo, writes *backupFileWrites) (string, error) {
-	return s.backupStream(identity(name, info), writes, func() (backupInput, error) {
+	return (&sourceBlobs{Agent: s}).backupStream(identity(name, info), writes, func() (backupInput, error) {
 		file, opened, err := openRegularFile(name)
 		if err != nil {
 			return backupInput{}, sourceFailure(err)

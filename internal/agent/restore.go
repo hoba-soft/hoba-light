@@ -54,8 +54,21 @@ func (s *Agent) restoreTo(prefix, dest, selected string, output io.Writer) error
 	return err
 }
 
+// Preserve independent errors (including failed cleanup) when a restore is
+// interrupted. Password prompt errors already wrap their cancellation cause.
+func restoreError(ctx context.Context, err error) error {
+	canceled := ctx.Err()
+	if canceled == nil || errors.Is(err, canceled) {
+		return err
+	}
+	if err == nil {
+		return canceled
+	}
+	return errors.Join(canceled, err)
+}
+
 // Plan from original metadata, preserving failures so intact files remain recoverable.
-func (s *Agent) restoreItems(id, selected, selectedFileID string) ([]restoreItem, error) {
+func (s *Agent) restoreItems(ctx context.Context, id, selected, selectedFileID string) ([]restoreItem, error) {
 	if validID(id, 'F') {
 		if selected != "" {
 			return nil, errors.New("a file hash does not accept a session path")
@@ -74,6 +87,9 @@ func (s *Agent) restoreItems(id, selected, selectedFileID string) ([]restoreItem
 	if err := s.read(id, 'S', &session); err != nil {
 		return nil, err
 	}
+	if len(session.Files) == 0 && session.CompletionStatus() != sessionCompleted {
+		return nil, errors.New("backup session ended with errors and contains no files to restore")
+	}
 	// A resolved file selection has an object ID. Validate it against
 	// the session before reading just that file's authoritative metadata.
 	if selectedFileID != "" {
@@ -91,11 +107,18 @@ func (s *Agent) restoreItems(id, selected, selectedFileID string) ([]restoreItem
 	}
 	items := make([]restoreItem, 0, len(session.Files))
 	for i, fileID := range session.Files {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		if i > 0 && i%64 == 0 {
 			s.report("Restore", i, -1, selected)
 		}
 		item := restoreItem{id: fileID}
-		if item.err = s.read(fileID, 'F', &item.file); item.err == nil {
+		item.err = s.read(fileID, 'F', &item.file)
+		if ctx.Err() != nil {
+			return nil, restoreError(ctx, item.err)
+		}
+		if item.err == nil {
 			item.relative, item.err = session.SessionPath(item.file.Path)
 			if selectedFileID != "" && item.err == nil && item.relative != selected {
 				return nil, errors.New("selected file path does not match its metadata")
@@ -140,7 +163,7 @@ func (s *Agent) restoreResolved(id, selected, destination string, output io.Writ
 }
 
 func (s *Agent) restoreResolvedSelection(id, selected, destination, selectedFileID string, output io.Writer) (restoreResult, error) {
-	return s.restoreWithContext(context.Background(), id, selected, destination, selectedFileID, output)
+	return s.restoreWithContext(s.client.Context, id, selected, destination, selectedFileID, output)
 }
 
 func (s *Agent) restoreWithContext(ctx context.Context, id, selected, destination, selectedFileID string, output io.Writer) (restoreResult, error) {
@@ -153,8 +176,8 @@ func (s *Agent) restoreWithContext(ctx context.Context, id, selected, destinatio
 		return result, errors.New("restore path must be relative to the session directory")
 	}
 	s.report("Restore", 0, -1, selected)
-	items, err := s.restoreItems(id, selected, selectedFileID)
-	if err != nil {
+	items, err := s.restoreItems(ctx, id, selected, selectedFileID)
+	if err := restoreError(ctx, err); err != nil {
 		return result, err
 	}
 	result.destination, err = restoreDestination(id, destination)
@@ -172,6 +195,9 @@ func (s *Agent) restoreWithContext(ctx context.Context, id, selected, destinatio
 			item.err = s.restoreFileWithContext(ctx, item.file, result.destination, item.relative)
 		}
 		if item.err != nil {
+			if ctx.Err() != nil {
+				return result, restoreError(ctx, item.err)
+			}
 			result.failed++
 			if len(result.failures) < maxRestoreIssues {
 				result.failures = append(result.failures, restoreIssue{Path: item.relative, Error: item.err.Error(), FileID: item.id})
@@ -326,7 +352,7 @@ func publishRestoredFile(ctx context.Context, input io.Reader, target string, si
 	if err == nil {
 		err = stage.Sync()
 	}
-	if err = errors.Join(err, stage.Close()); err != nil {
+	if err = errors.Join(restoreError(ctx, err), stage.Close()); err != nil {
 		return err
 	}
 	if err = os.Chtimes(stage.Name(), modified, modified); err != nil {

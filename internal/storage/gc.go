@@ -6,8 +6,12 @@ import (
 	"time"
 )
 
-// All S objects are roots, even when their derived session references are absent.
-// Finish graph validation before moving any unreachable objects.
+type gcPlan struct {
+	reachable                 map[string]bool
+	expired                   []retentionSession
+	orphans                   []string
+	retainedBytes, movedBytes int64
+}
 
 func (s *Storage) gcOptions(output io.Writer, dryRun, verbose bool) error {
 	release, err := s.beginGC()
@@ -15,9 +19,20 @@ func (s *Storage) gcOptions(output io.Writer, dryRun, verbose bool) error {
 		return err
 	}
 	defer release()
+	plan, err := s.planGC(time.Now())
+	if err != nil {
+		return fmt.Errorf("gc aborted before moving objects: %w", err)
+	}
+	return s.executeGC(plan, output, dryRun, verbose)
+}
+
+// Every session is a root, even without a derived reference. Validate even
+// the branches scheduled for retirement before moving any objects.
+func (s *Storage) planGC(now time.Time) (*gcPlan, error) {
+	plan := &gcPlan{reachable: make(map[string]bool)}
 	objects := make(map[string]bool)
 	var order []string
-	err = s.walkObjects(func(id string, err error) error {
+	err := s.walkObjects(func(id string, err error) error {
 		if err != nil {
 			return err
 		}
@@ -26,113 +41,133 @@ func (s *Storage) gcOptions(output io.Writer, dryRun, verbose bool) error {
 		return nil
 	})
 	if err != nil {
-		return fmt.Errorf("gc aborted before moving objects: %w", err)
-	}
-	edges := make(map[string][]string)
-	reachable := make(map[string]bool)
-	var queue []string
-	for _, id := range order {
-		if validID(id, 'S') {
-			queue = append(queue, id)
-			reachable[id] = true
-		}
-	}
-	for head := 0; head < len(queue); head++ {
-		id := queue[head]
-		references, err := s.objectReferences(id)
-		if err != nil {
-			return fmt.Errorf("gc aborted before moving objects: object %s: %w", id, err)
-		}
-		edges[id] = references
-		for _, reference := range references {
-			if !objects[reference] {
-				return fmt.Errorf("gc aborted before moving objects: object %s references missing object %s", id, reference)
-			}
-			if !reachable[reference] {
-				reachable[reference] = true
-				queue = append(queue, reference)
-			}
-		}
+		return nil, err
 	}
 
-	expired, err := s.expiredSessions(order, time.Now())
+	// Without retention, mark files immediately and discard each session.
+	// Otherwise keep the roots only until the retention decision is known.
+	var roots map[string]Session
+	if s.retention.Enabled() {
+		roots = make(map[string]Session)
+	}
+	files := make(map[string]bool) // referenced by at least one surviving root
+	for _, id := range order {
+		if id[64] != 'S' {
+			continue
+		}
+		var session Session
+		if err := s.read(id, 'S', &session); err != nil {
+			return nil, fmt.Errorf("object %s: %w", id, err)
+		}
+		plan.reachable[id] = true
+		for _, fid := range session.Files {
+			if !validID(fid, 'F') {
+				return nil, fmt.Errorf("object %s: invalid file reference %q", id, fid)
+			}
+			if !objects[fid] {
+				return nil, fmt.Errorf("object %s references missing object %s", id, fid)
+			}
+			files[fid] = roots == nil
+		}
+		if roots != nil {
+			roots[id] = session
+		}
+	}
+	plan.expired, err = s.expiredSessions(roots, now)
 	if err != nil {
-		return fmt.Errorf("gc retention aborted before moving objects: %w", err)
+		return nil, fmt.Errorf("retention: %w", err)
 	}
-	deleting := map[string]bool{}
-	for _, session := range expired {
-		deleting[session.id] = true
+	for _, session := range plan.expired {
+		delete(plan.reachable, session.id)
+		delete(roots, session.id)
 	}
-	if len(expired) > 0 {
-		reachable = make(map[string]bool)
-		queue = nil
-		for _, id := range order {
-			if validID(id, 'S') && !deleting[id] {
-				reachable[id] = true
-				queue = append(queue, id)
-			}
-		}
-		for head := 0; head < len(queue); head++ {
-			for _, child := range edges[queue[head]] {
-				if !reachable[child] {
-					reachable[child] = true
-					queue = append(queue, child)
-				}
-			}
+	for _, session := range roots {
+		for _, fid := range session.Files {
+			files[fid] = true
 		}
 	}
-	// Collect sizes before any mutation, including the session roots to retire.
-	sizes := map[string]int64{}
+	for _, id := range order {
+		keep, referenced := files[id]
+		if !referenced {
+			continue
+		}
+		var f File
+		if err := s.read(id, 'F', &f); err != nil {
+			return nil, fmt.Errorf("object %s: %w", id, err)
+		}
+		if keep {
+			plan.reachable[id] = true
+		}
+		if f.Error != "" {
+			continue
+		}
+		for _, chunk := range f.ContentChunks() {
+			if !objects[chunk.Blob] {
+				return nil, fmt.Errorf("object %s references missing object %s", id, chunk.Blob)
+			}
+			if keep {
+				plan.reachable[chunk.Blob] = true
+			}
+		}
+	}
 	for _, id := range order {
 		info, err := s.backend.Stat(objectKey(id))
 		if err != nil {
-			return err
+			return nil, fmt.Errorf("stat %s: %w", id, err)
 		}
-		sizes[id] = info.Size()
-	}
-	for _, session := range expired {
-		if dryRun {
-			fmt.Fprintf(output, "Would delete session %s  %s  %q  retention\n", session.id, displayTimestamp(timestamp(session.started)), session.source)
+		if plan.reachable[id] {
+			plan.retainedBytes += info.Size()
 			continue
 		}
-		if err := s.trashObject(session.id, "deleted"); err != nil {
-			return fmt.Errorf("gc retention stopped: %w", err)
+		plan.movedBytes += info.Size()
+		if id[64] != 'S' {
+			plan.orphans = append(plan.orphans, id)
 		}
-		fmt.Fprintf(output, "Deleted session %s  retention\n", session.id)
 	}
+	return plan, nil
+}
+
+func (s *Storage) executeGC(plan *gcPlan, output io.Writer, dryRun, verbose bool) error {
 	moved := 0
-	var movedBytes, retainedBytes int64
-	for _, id := range order {
-		if reachable[id] {
-			retainedBytes += sizes[id]
-			continue
-		}
-		movedBytes += sizes[id]
-		if deleting[id] {
-			moved++
-			continue
-		}
+	for _, session := range plan.expired {
 		if dryRun {
-			moved++
-			if verbose {
-				fmt.Fprintf(output, "Would trash %s  orphan\n", id)
+			_, err := fmt.Fprintf(output, "Would delete session %s  %s  %q  retention\n", session.id, displayTimestamp(timestamp(session.started)), session.source)
+			if err != nil {
+				return err
 			}
-			continue
+		} else {
+			if err := s.trashObject(session.id, "deleted"); err != nil {
+				return fmt.Errorf("gc retention stopped after moving %d objects: %w", moved, err)
+			}
+			if _, err := fmt.Fprintf(output, "Deleted session %s  retention\n", session.id); err != nil {
+				return err
+			}
 		}
-		if err := s.trashObject(id, "orphan"); err != nil {
-			return fmt.Errorf("gc stopped after moving %d objects: %w", moved, err)
+		moved++
+	}
+	for _, id := range plan.orphans {
+		action := "Would trash"
+		if !dryRun {
+			if err := s.trashObject(id, "orphan"); err != nil {
+				return fmt.Errorf("gc stopped after moving %d objects: %w", moved, err)
+			}
+			action = "Trashed"
 		}
 		moved++
 		if verbose {
-			fmt.Fprintf(output, "Trashed %s  orphan\n", id)
+			if _, err := fmt.Fprintf(output, "%s %s  orphan\n", action, id); err != nil {
+				return err
+			}
 		}
 	}
 	action := "moved to trash"
 	if dryRun {
 		action = "would move to trash"
 	}
-	fmt.Fprintf(output, "Objects: %d retained (%s), %d %s (%s)\n", len(reachable), displaySize(retainedBytes), moved, action, displaySize(movedBytes))
-	cleanup, err := s.expireTrashMode(time.Now(), reachable, dryRun, verbose, output)
+	if _, err := fmt.Fprintf(output, "Objects: %d retained (%s), %d %s (%s)\n", len(plan.reachable), displaySize(plan.retainedBytes), moved, action, displaySize(plan.movedBytes)); err != nil {
+		return err
+	}
+	cleanup, err := s.expireTrashMode(time.Now(), plan.reachable, dryRun, verbose, output)
 	if err != nil {
 		return fmt.Errorf("trash cleanup stopped after deleting %d objects: %w", cleanup.objects, err)
 	}
@@ -140,43 +175,8 @@ func (s *Storage) gcOptions(output io.Writer, dryRun, verbose bool) error {
 	if dryRun {
 		action = "would be deleted"
 	}
-	fmt.Fprintf(output, "Trash: %d expired objects %s (%s)\n", cleanup.objects, action, displaySize(cleanup.bytes))
+	if _, err := fmt.Fprintf(output, "Trash: %d expired objects %s (%s)\n", cleanup.objects, action, displaySize(cleanup.bytes)); err != nil {
+		return err
+	}
 	return nil
-}
-
-// Object graph edges are defined here independently of collection and trashing.
-func (s *Storage) objectReferences(id string) ([]string, error) {
-	if !validObjectID(id) {
-		return nil, fmt.Errorf("invalid object reference: %q", id)
-	}
-	switch id[len(id)-1] {
-	case 'S':
-		var session Session
-		if err := s.read(id, 'S', &session); err != nil {
-			return nil, err
-		}
-		for _, reference := range session.Files {
-			if !validID(reference, 'F') {
-				return nil, fmt.Errorf("invalid file reference %q", reference)
-			}
-		}
-		return session.Files, nil
-	case 'F':
-		var file File
-		if err := s.read(id, 'F', &file); err != nil {
-			return nil, err
-		}
-		if file.Error != "" {
-			return nil, nil
-		}
-		var refs []string
-		for _, chunk := range file.ContentChunks() {
-			refs = append(refs, chunk.Blob)
-		}
-		return refs, nil
-	case 'B':
-		return nil, nil
-	default:
-		return nil, fmt.Errorf("unsupported object type: %s", id)
-	}
 }

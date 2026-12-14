@@ -32,6 +32,8 @@ type browseUI struct {
 	updates         <-chan browseBatch
 	loaded, failed  int
 	complete        bool
+	locked          []Reference
+	retryLocked     bool
 
 	compareBase *browseTarget
 	message     string
@@ -142,7 +144,11 @@ func (b *browseUI) run(ctx context.Context, reader *bufio.Reader) error {
 	if err := b.draw(false); err != nil {
 		return err
 	}
-	keys, request := browseKeys(ctx, reader)
+	fd := -1
+	if b.interactive {
+		fd = b.inFD
+	}
+	keys, request := browseKeys(ctx, reader, fd)
 	ticker := time.NewTicker(100 * time.Millisecond)
 	defer ticker.Stop()
 	dirty := false
@@ -151,16 +157,7 @@ func (b *browseUI) run(ctx context.Context, reader *bufio.Reader) error {
 		case <-ctx.Done():
 			return ctx.Err()
 		case batch, ok := <-b.updates:
-			if !ok {
-				b.updates, b.complete = nil, true
-			} else {
-				b.loaded++
-				if batch.err != nil {
-					b.failed++
-				} else {
-					b.treeRoot.tree.add(batch.files)
-				}
-			}
+			b.treeBatch(ctx, batch, ok)
 			dirty = b.current().tree == b.treeRoot.tree
 		case <-ticker.C:
 			if dirty {

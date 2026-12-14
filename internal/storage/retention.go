@@ -15,9 +15,9 @@ type retentionSession struct {
 	started    time.Time
 }
 
-// Read authoritative roots, including sessions without a derived reference.
+// GC supplies the authoritative roots it already decoded.
 // Both rules retain independently; zero disables a rule.
-func (s *Storage) expiredSessions(order []string, now time.Time) ([]retentionSession, error) {
+func (s *Storage) expiredSessions(roots map[string]Session, now time.Time) ([]retentionSession, error) {
 	if err := s.retention.Validate(); err != nil {
 		return nil, err
 	}
@@ -29,14 +29,7 @@ func (s *Storage) expiredSessions(order []string, now time.Time) ([]retentionSes
 	}
 	groups := map[groupKey][]retentionSession{}
 	candidates := map[string]retentionSession{}
-	for _, id := range order {
-		if !validID(id, 'S') {
-			continue
-		}
-		var session Session
-		if err := s.read(id, 'S', &session); err != nil {
-			return nil, err
-		}
+	for id, session := range roots {
 		started, err := time.Parse(time.RFC3339Nano, session.Started)
 		if err != nil {
 			return nil, err
@@ -92,6 +85,3 @@ func (s *Storage) expiredSessions(order []string, now time.Time) ([]retentionSes
 
 	return expired, nil
 }
-
-// YAML's default integer decoder accepts fractional numeric values by coercion.
-// Reject those and misspelled fields before a destructive policy can be applied.

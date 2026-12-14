@@ -19,6 +19,7 @@ type browsePage struct {
 	calendarLevel bool
 	day           bool
 	searchQuery   string
+	searchSkipped int
 	showSources   bool
 	sourceOffset  int
 	baseRows      []browseRow
@@ -39,18 +40,19 @@ type browsePage struct {
 }
 
 type browseTree struct {
-	dirs     map[string]map[string]browseRow
-	versions map[string][]browseVersion
-	seen     map[string]map[string]bool
-	combined bool
+	dirs      map[string]map[string]browseRow
+	versions  map[string][]browseVersion
+	positions map[string]map[string]int
+	order     map[string]int
+	combined  bool
 }
 
 func newBrowseTree(combined bool) *browseTree {
 	return &browseTree{
-		combined: combined,
-		dirs:     make(map[string]map[string]browseRow),
-		versions: make(map[string][]browseVersion),
-		seen:     make(map[string]map[string]bool),
+		combined:  combined,
+		dirs:      make(map[string]map[string]browseRow),
+		versions:  make(map[string][]browseVersion),
+		positions: make(map[string]map[string]int),
 	}
 }
 
@@ -60,14 +62,33 @@ func (t *browseTree) add(files []browseFile) {
 		if t.combined {
 			name = f.treePath
 		}
-		if t.seen[name] == nil {
-			t.seen[name] = make(map[string]bool)
+		positions := t.positions[name]
+		if positions == nil {
+			positions = make(map[string]int)
+			t.positions[name] = positions
 		}
-		if t.seen[name][f.version.id] {
+		versions := t.versions[name]
+		i, duplicate := positions[f.version.id]
+		if duplicate {
+			// A retry can reveal a more recent restore address for the same object.
+			if t.order == nil || t.order[f.version.ref.Session] >= t.order[versions[i].ref.Session] {
+				continue
+			}
+		} else {
+			i = len(versions)
+			versions = append(versions, f.version)
+		}
+		for t.order != nil && i > 0 && t.order[f.version.ref.Session] < t.order[versions[i-1].ref.Session] {
+			versions[i] = versions[i-1]
+			positions[versions[i].id] = i
+			i--
+		}
+		versions[i] = f.version
+		positions[f.version.id] = i
+		t.versions[name] = versions
+		if duplicate {
 			continue
 		}
-		t.seen[name][f.version.id] = true
-		t.versions[name] = append(t.versions[name], f.version)
 		entry := browseRow{label: path.Base(name), file: name}
 		for name != "" {
 			parent := browseParent(name)

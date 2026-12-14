@@ -57,10 +57,7 @@ func (f File) ValidateContent() error {
 	}
 	remaining := f.Size
 	for _, c := range chunks {
-		if len(c.Blob) != 65 || c.Blob[64] != 'B' {
-			return errors.New("invalid blob reference")
-		}
-		if _, err := hex.DecodeString(c.Blob[:64]); err != nil {
+		if !ValidID(c.Blob, 'B') {
 			return errors.New("invalid blob reference")
 		}
 		if c.Size < 0 || c.Size > remaining || c.Size == 0 && len(chunks) != 1 {

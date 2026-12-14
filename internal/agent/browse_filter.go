@@ -18,7 +18,7 @@ func browseMatches(text, query string) bool {
 	return true
 }
 
-func browseRowKey(row browseRow) string {
+func (p *browsePage) rowKey(row browseRow) string {
 	if row.calendar != nil {
 		return row.calendar.title
 	}
@@ -26,6 +26,11 @@ func browseRowKey(row browseRow) string {
 		return "session:" + row.session.Session
 	}
 	if row.version != nil {
+		// Combined version lists deduplicate by original path and file ID.
+		// Unlocking a newer session can change both the session and relative path.
+		if p.tree != nil && p.tree.combined && p.file != "" {
+			return p.file + ":" + row.version.id
+		}
 		return row.version.ref.Session + ":" + row.version.path + ":" + row.version.id
 	}
 	return row.directory + ":" + row.file
@@ -34,7 +39,7 @@ func browseRowKey(row browseRow) string {
 func (p *browsePage) refresh() {
 	selected := ""
 	if p.selected < len(p.rows) {
-		selected = browseRowKey(p.rows[p.selected])
+		selected = p.rowKey(p.rows[p.selected])
 	}
 	p.refreshRows()
 	if p.details != nil || p.change != nil {
@@ -77,7 +82,7 @@ func (p *browsePage) refresh() {
 	p.selected = min(p.selected, max(0, len(p.rows)-1))
 	if selected != "" && selected != ":" {
 		for i, row := range p.rows {
-			if browseRowKey(row) == selected {
+			if p.rowKey(row) == selected {
 				p.selected = i
 				break
 			}

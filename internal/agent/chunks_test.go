@@ -130,7 +130,7 @@ func TestLegacyAndModeChanges(t *testing.T) {
 		}
 	}
 	// Exercise an actual legacy companion, including reuse with a new policy.
-	chunk, err := s.backupChunk(strings.NewReader("abcdabcd"), &backupFileWrites{})
+	chunk, err := (&sourceBlobs{Agent: s}).backupChunk(strings.NewReader("abcdabcd"), &backupFileWrites{})
 	must(t, err)
 	f.Chunks = nil
 	f.Blob = chunk.Blob

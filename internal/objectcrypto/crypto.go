@@ -21,6 +21,7 @@ const defaultIterations = 600000
 
 var (
 	ErrKey    = errors.New("no matching key candidate; object not verified (header may be damaged)")
+	ErrPrompt = errors.New("password prompt failed")
 	ErrAuth   = errors.New("object authentication failed: wrong key or damaged data")
 	ErrFormat = errors.New("unsupported or invalid encrypted object format")
 	ErrBudget = errors.New("encryption KDF profile limit exceeded; object not verified")
@@ -28,7 +29,7 @@ var (
 
 // Unverified errors must never authorize destructive repair.
 func Unverified(err error) bool {
-	return errors.Is(err, ErrKey) || errors.Is(err, ErrAuth) || errors.Is(err, ErrFormat) || errors.Is(err, ErrBudget)
+	return errors.Is(err, ErrKey) || errors.Is(err, ErrPrompt) || errors.Is(err, ErrAuth) || errors.Is(err, ErrFormat) || errors.Is(err, ErrBudget)
 }
 
 type Profile struct {
@@ -75,6 +76,7 @@ func NewProfile(password string) (Profile, error) {
 type Ring struct {
 	*keySet
 	active *Profile
+	silent bool
 }
 type keySet struct {
 	mu           sync.Mutex
@@ -87,12 +89,21 @@ type keySet struct {
 	skipped      map[string]bool
 }
 
+// WithoutPrompt shares secrets and the derivation budget, but a missing
+// key never calls the terminal callback or records a user skip.
+func (r *Ring) WithoutPrompt() *Ring {
+	if r == nil {
+		return nil
+	}
+	return &Ring{keySet: r.keySet, active: r.active, silent: true}
+}
+
 // WithProfile changes only the write profile; all views share read secrets/cache.
 func (r *Ring) WithProfile(p *Profile) (*Ring, error) {
 	if r == nil {
 		return New(nil, nil, p)
 	}
-	next := &Ring{keySet: r.keySet}
+	next := &Ring{keySet: r.keySet, silent: r.silent}
 	if p != nil {
 		if err := p.Validate(); err != nil {
 			return nil, err
@@ -196,14 +207,14 @@ func (r *Ring) key(p Profile) ([]byte, error) {
 	if k, err := evaluate(); k != nil || err != nil {
 		return k, err
 	}
-	if r.prompt == nil || r.skipped[p.Fingerprint] {
+	if r.silent || r.prompt == nil || r.skipped[p.Fingerprint] {
 		return nil, ErrKey
 	}
 	for attempt := 0; attempt < 3; attempt++ {
 		password, err := r.prompt(p, attempt)
 		if err != nil {
-			r.skipped[p.Fingerprint] = true
-			return nil, fmt.Errorf("%w: %v", ErrKey, err)
+			// Input failures are retryable. Only a completed prompt can skip a key.
+			return nil, fmt.Errorf("%w: %w", ErrPrompt, err)
 		}
 		if password == "" {
 			r.skipped[p.Fingerprint] = true

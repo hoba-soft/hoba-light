@@ -134,32 +134,44 @@ func (s *Agent) runBackup(dirs []config.Source, explicit, comment string, output
 	return s.backupRun(dirs, comment, output, status, progress, writers)
 }
 
-func (s *Agent) backupOne(dir config.Source, comment string, output, status io.Writer, progress func(progressUpdate), writer *objectcrypto.Ring) (savedBackup, error) {
-	local, err := compileExcludes(dir.Exclude)
-	if err != nil {
-		return savedBackup{}, err
-	}
+type sourceBackup struct {
+	path    string
+	display *backupDisplay
+	summary backupSummary
+	session Session
+}
+
+func (s *Agent) scanBackupSource(dir config.Source, status io.Writer, report func(progressUpdate), writer *objectcrypto.Ring, previous *backupRunFiles) (*sourceBackup, error) {
 	source, err := filepath.Abs(dir.Path)
 	if err != nil {
+		return nil, err
+	}
+	local, err := compileExcludes(dir.Exclude)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", source, err)
+	}
+	part := &sourceBackup{path: source, display: newBackupDisplay(status, source)}
+	global, progress := s.crypto, s.progress
+	defer func() { s.crypto, s.progress = global, progress }()
+	s.crypto, s.progress = writer, backupProgress(part.display, report)
+	part.session, err = s.backupSource(source, &part.summary, slices.Concat(s.excludes, local), previous)
+	return part, err
+}
+
+func (s *Agent) backupOne(dir config.Source, comment string, output, status io.Writer, progress func(progressUpdate), writer *objectcrypto.Ring) (savedBackup, error) {
+	source, err := s.scanBackupSource(dir, status, progress, writer, nil)
+	if source == nil {
 		return savedBackup{}, err
 	}
-	display := newBackupDisplay(status, source)
-	previous := s.progress
-	s.progress = backupProgress(display, progress)
-	defer func() { s.progress = previous }()
-	var summary backupSummary
-	global := s.crypto
-	s.crypto = writer
-	part, err := s.backupSource(source, &summary, slices.Concat(s.excludes, local), nil)
-	s.crypto = global
+	part := source.session
 	var result savedBackup
 	if err == nil {
 		part.Comment = comment
 		result, err = s.publishBackupSession(part)
 	}
-	display.finish(result.id, err)
+	source.display.finish(result.id, err)
 	if result.id != "" {
-		err = errors.Join(err, summary.print(output))
+		err = errors.Join(err, source.summary.print(output))
 	}
 	return result, err
 }
@@ -191,26 +203,14 @@ func (s *Agent) backupRun(dirs []config.Source, comment string, output, status i
 	completed := 0
 	fatal := false
 	for i, entry := range dirs {
-		source, err := filepath.Abs(entry.Path)
-		if err != nil {
-			return savedBackup{}, err
-		}
-		local, err := compileExcludes(entry.Exclude)
-		if err != nil {
-			return savedBackup{}, fmt.Errorf("%s: %w", source, err)
-		}
 		if i > 0 {
 			fmt.Fprintln(status)
 		}
-		display := newBackupDisplay(status, source)
-		progress := s.progress
-		s.progress = backupProgress(display, report)
-		var summary backupSummary
-		global := s.crypto
-		s.crypto = writers[i]
-		part, scanErr := s.backupSource(source, &summary, slices.Concat(s.excludes, local), previous)
-		s.crypto = global
-		s.progress = progress
+		scan, scanErr := s.scanBackupSource(entry, status, report, writers[i], previous)
+		if scan == nil {
+			return savedBackup{}, scanErr
+		}
+		source, display, part := scan.path, scan.display, scan.session
 		if err := s.client.Context.Err(); err != nil {
 			display.finishSource(err)
 			return savedBackup{}, err
@@ -243,7 +243,7 @@ func (s *Agent) backupRun(dirs []config.Source, comment string, output, status i
 			}
 		}
 		if part.Status != "" {
-			summaries = append(summaries, summary)
+			summaries = append(summaries, scan.summary)
 		}
 	}
 	run.Status = sessionCompleted
