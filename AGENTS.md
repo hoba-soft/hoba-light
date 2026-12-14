@@ -9,3 +9,6 @@
 - When preparing a release, replace Unreleased with the confirmed version
   and date. Start a new Unreleased section for subsequent changes.
 - Update the Homebrew tap only after the new version is released from main.
+- Keep a single non-empty `## X.Y.Z (YYYY-MM-DD)` section for each release.
+  The publisher reads that section from the release commit. Verify the GitHub
+  release description matches it after publishing, including draft retries.

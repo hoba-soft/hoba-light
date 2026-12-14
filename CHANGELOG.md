@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- GitHub Releases now show the changes for that version from this file.
 - macOS packages and portable archives now target Apple Silicon only. Intel
   Mac users can still download version 1.8.0. Linux and Windows continue
   to support amd64 and arm64.
