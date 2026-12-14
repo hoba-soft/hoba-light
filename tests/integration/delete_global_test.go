@@ -87,16 +87,7 @@ func TestDeleteFileAcrossAllSessionObjects(t *testing.T) {
 	if newer == fid {
 		t.Fatal("fixture has no new version")
 	}
-	entries, err := os.ReadDir(c.cacheDir())
-	must(t, err)
-	for _, entry := range entries {
-		p := filepath.Join(c.cacheDir(), entry.Name())
-		var ref Reference
-		decodeFile(t, p, &ref)
-		if ref.Session == first {
-			must(t, os.Remove(p))
-		}
-	}
+	must(t, os.RemoveAll(c.cacheDir()))
 	out := c.ok("delete", "--force", fid[:8])
 	requireOutput(t, out, "Affected sessions: 2", first, second, "from 2 sessions")
 	if strings.Contains(out, "Confirm deletion?") {

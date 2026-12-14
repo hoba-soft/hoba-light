@@ -6,12 +6,13 @@ check_combined_backup() (
   trap 'rm -rf "$check_root"' EXIT
   mkdir "$check_root/source"
   printf 'installed Hoba Light backup smoke test\n' > "$check_root/source/example.txt"
-  printf 'storage: repository\n' > "$check_root/hobalight.conf"
-  "$executable" --config "$check_root/hobalight.conf" backup "$check_root/source"
+  mkdir -p "$check_root/repository"
+  printf 'directories: []\n' > "$check_root/repository/hobalight.conf"
+  "$executable" --config "$check_root/repository/hobalight.conf" backup "$check_root/source"
   sessions=("$check_root"/repository/objects/*/*S)
   test "${#sessions[@]}" -eq 1
   test -f "${sessions[0]}"
-  "$executable" --config "$check_root/hobalight.conf" restore-to "${sessions[0]##*/}" . "$check_root/restored"
+  "$executable" --config "$check_root/repository/hobalight.conf" restore-to "${sessions[0]##*/}" . "$check_root/restored"
   original_bytes="$(od -An -v -tx1 "$check_root/source/example.txt")"
   restored_bytes="$(od -An -v -tx1 "$check_root/restored/example.txt")"
   test "$original_bytes" = "$restored_bytes"

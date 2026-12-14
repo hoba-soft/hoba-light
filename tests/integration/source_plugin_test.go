@@ -19,7 +19,7 @@ func TestFilesystemPluginBackupEndToEnd(t *testing.T) {
 	for _, mode := range []string{"embedded", "process"} {
 		t.Run(mode, func(t *testing.T) {
 			c := newCLI(t)
-			endpoint := c.storage
+			endpoint := ""
 			if mode == "embedded" {
 				// Install only the combined executable under its short name.
 				c.binary = filepath.Join(t.TempDir(), "hl"+filepath.Ext(testBinary))
@@ -33,7 +33,7 @@ func TestFilesystemPluginBackupEndToEnd(t *testing.T) {
 				withPlugin := c.binary
 				c.binary = withoutPlugin
 				writeFile(t, filepath.Join(c.source, "probe"), []byte("probe"))
-				out, err := c.command(map[string]string{"HOBALIGHT_STORAGE": endpoint}, "backup", c.source)
+				out, err := c.command(c.serverConfig(endpoint), "backup", c.source)
 				if err == nil || !strings.Contains(out, "start filesystem plugin") {
 					t.Fatalf("agent without its plugin: %v\n%s", err, out)
 				}
@@ -47,13 +47,13 @@ func TestFilesystemPluginBackupEndToEnd(t *testing.T) {
 			password := "integration-test-password"
 			profile, err := objectcrypto.NewProfile(password)
 			must(t, err)
-			configName := filepath.Join(c.root, "plugin-test.conf")
+			configName := filepath.Join(c.storage, "plugin-test.conf")
 			yamlFile(t, configName, Config{
-				Storage: endpoint, Workers: 4, Encryption: &profile,
+				Server: endpoint, Workers: 4, Encryption: &profile,
 				Directories: []Source{{Path: c.source, Exclude: []string{"*.tmp"}}},
 			})
 			env := map[string]string{
-				"HOBALIGHT_CONFIG": configName, "HOBALIGHT_STORAGE": endpoint, "HOBALIGHT_PASSWORD": password,
+				"HOBALIGHT_CONFIG": configName, "HOBALIGHT_PASSWORD": password,
 			}
 			run := func(args ...string) string {
 				t.Helper()
@@ -155,7 +155,7 @@ func writeExecutable(t *testing.T, destination, source string) {
 func servePluginTestStorage(t *testing.T, path string) string {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
-	cmd := exec.CommandContext(ctx, storageBinary, "--storage", path, "serve")
+	cmd := exec.CommandContext(ctx, storageBinary, "--config", filepath.Join(path, "hobalight.conf"), "serve")
 	for _, variable := range os.Environ() {
 		if !strings.HasPrefix(strings.ToUpper(variable), "HOBALIGHT_") {
 			cmd.Env = append(cmd.Env, variable)

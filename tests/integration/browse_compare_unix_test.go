@@ -100,8 +100,8 @@ exit [lindex [wait] 3]
 `))
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, expect, script, testBinary, "--config", filepath.Join(c.root, "config.yaml"), "browse")
-	yamlFile(t, filepath.Join(c.root, "config.yaml"), Config{Storage: c.storage})
+	cmd := exec.CommandContext(ctx, expect, script, testBinary, "--config", filepath.Join(c.storage, "config.yaml"), "browse")
+	yamlFile(t, filepath.Join(c.storage, "config.yaml"), Config{})
 	cmd.Dir = c.root
 	for _, entry := range os.Environ() {
 		if !strings.HasPrefix(strings.ToUpper(entry), "HOBALIGHT_") {
@@ -128,8 +128,8 @@ func TestBrowseFileVersionComparison(t *testing.T) {
 	writeFile(t, filepath.Join(c.source, "version.txt"), []byte("updated version\n"))
 	c.ok("backup", c.source, "--comment", "after-token")
 	newer := latestRef(c.refs()).Session
-	config := filepath.Join(c.root, "browse.yaml")
-	yamlFile(t, config, Config{Storage: c.storage})
+	config := filepath.Join(c.storage, "browse.yaml")
+	yamlFile(t, config, Config{})
 	script := filepath.Join(c.root, "versions.expect")
 	writeFile(t, script, []byte(`
 set timeout 8
@@ -286,8 +286,8 @@ exit [lindex [wait] 3]
 `))
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, expect, script, testBinary, "--config", filepath.Join(c.root, "config.yaml"), "browse")
-	yamlFile(t, filepath.Join(c.root, "config.yaml"), Config{Storage: c.storage})
+	cmd := exec.CommandContext(ctx, expect, script, testBinary, "--config", filepath.Join(c.storage, "config.yaml"), "browse")
+	yamlFile(t, filepath.Join(c.storage, "config.yaml"), Config{})
 	cmd.Dir = c.root
 	for _, entry := range os.Environ() {
 		if !strings.HasPrefix(strings.ToUpper(entry), "HOBALIGHT_") {

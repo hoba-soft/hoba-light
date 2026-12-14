@@ -61,8 +61,8 @@ func waitMCPBackup(t *testing.T, ctx context.Context, session *mcp.ClientSession
 func TestMCPAgentToolsOverStdio(t *testing.T) {
 	c := newCLI(t)
 	other := filepath.Join(c.root, "other")
-	config := filepath.Join(c.root, "mcp.conf")
-	yamlFile(t, config, Config{Storage: c.storage, Directories: []Source{
+	config := filepath.Join(c.storage, "mcp.conf")
+	yamlFile(t, config, Config{Directories: []Source{
 		{Path: c.source, Exclude: []string{"*.tmp"}},
 		{Path: other},
 	}})

@@ -7,6 +7,7 @@ import (
 	"io"
 	"io/fs"
 	"path"
+	"path/filepath"
 	"sort"
 	"sync"
 
@@ -98,11 +99,11 @@ func (r *repositoryAPI) pause() func() {
 func (r *repositoryAPI) close() { r.pause() }
 
 // OpenEmbedded opens local storage for an agent running in the same process.
-func OpenEmbedded(ctx context.Context, root string) (*objectapi.Client, func() error, error) {
+func OpenEmbedded(ctx context.Context, configPath string) (*objectapi.Client, func() error, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, nil, err
 	}
-	store, err := openStore(root)
+	store, err := openConfiguredStore(filepath.Dir(configPath), filepath.Base(configPath))
 	if err != nil {
 		return nil, nil, err
 	}

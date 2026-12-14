@@ -15,17 +15,17 @@ const pendingMarker = "marker-pending"
 
 // Creating objects is the only persistent initialization step. A concurrent
 // opener winning the mkdir race is handled by re-reading the layout.
-func initializeStore(root string) error {
+func initializeStore(root, configName string) error {
 	if err := os.MkdirAll(root, 0700); err != nil {
 		return err
 	}
-	if err := checkStoreInitializationContents(root, false); err != nil {
+	if err := checkStoreInitializationContents(root, configName, false); err != nil {
 		return err
 	}
 	return os.Mkdir(filepath.Join(root, "objects"), 0700)
 }
 
-func checkStoreInitializationContents(root string, pending bool) error {
+func checkStoreInitializationContents(root, configName string, pending bool) error {
 	entries, err := os.ReadDir(root)
 	if err != nil {
 		return err
@@ -43,7 +43,7 @@ func checkStoreInitializationContents(root string, pending bool) error {
 		}
 		others = append(others, entry)
 	}
-	if len(others) == 0 || len(others) == 1 && others[0].Name() == storeMarker && others[0].Type().IsRegular() {
+	if len(others) == 0 || len(others) == 1 && others[0].Name() == configName && others[0].Type().IsRegular() {
 		return nil
 	}
 	if !isExecutableDirectory(root) {
@@ -137,7 +137,7 @@ func finishStoreInitialization(root string) error {
 	if !marker.Mode().IsRegular() {
 		return fmt.Errorf("storage %s: pending initialization marker is not a regular file", root)
 	}
-	if err := checkStoreInitializationContents(root, true); err != nil {
+	if err := checkStoreInitializationContents(root, storeMarker, true); err != nil {
 		return err
 	}
 	objects := filepath.Join(root, "objects")

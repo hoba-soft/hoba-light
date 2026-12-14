@@ -60,7 +60,7 @@ func TestLoadSingleYAMLDocumentPreservesEmptyAndNullValues(t *testing.T) {
 	}
 	for _, contents := range []string{"", "# comment only\n", "null\n"} {
 		c := load(contents)
-		if c.Workers != DefaultWorkers || c.Retention.TrashDays != DefaultTrashRetentionDays || c.Chunking.Mode != "whole" || c.Storage != dir {
+		if c.Workers != DefaultWorkers || c.Retention.TrashDays != DefaultTrashRetentionDays || c.Chunking.Mode != "whole" || c.Endpoint() != dir {
 			t.Fatalf("defaults changed for %q: %+v", contents, c)
 		}
 	}

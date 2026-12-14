@@ -1,5 +1,5 @@
-# Local path or HTTP(S) URL. Relative paths use this file's directory.
-storage: .
+# Local backups live beside this file. Uncomment to use a remote server.
+# server: https://backup.example.org
 
 # Files and directories. An empty list requires a path on the command line.
 # directories:

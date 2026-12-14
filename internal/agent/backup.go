@@ -33,6 +33,7 @@ func (s *Agent) failedIdentity(ident Identity, cause error) (string, error) {
 	if err := s.put(id, data); err != nil {
 		return "", fmt.Errorf("save failure metadata: %v: %w", cause, err)
 	}
+	s.rememberFile(id, ident)
 	return id, cause
 }
 
@@ -316,7 +317,7 @@ func (s *Agent) backupSource(dir string, summary *backupSummary, excludes []excl
 	}()
 	request := sourceplugin.ScanRequest{Source: abs, Storage: s.localRoot, State: []string{s.logRoot}}
 	if s.cacheDir != "" {
-		request.State = append(request.State, filepath.Dir(s.cacheDir))
+		request.State = append(request.State, s.cacheDir)
 	}
 	for _, rule := range excludes {
 		request.Exclude = append(request.Exclude, rule.Pattern())
@@ -483,6 +484,9 @@ func (s *Agent) backupSource(dir string, summary *backupSummary, excludes []excl
 		}
 		if result.id != "" {
 			session.Files = append(session.Files, result.id)
+			if result.err == nil {
+				s.rememberFile(result.id, file.entry.Metadata)
+			}
 		}
 	}
 	session.Status = sessionCompleted
@@ -585,7 +589,7 @@ func (s *Agent) publishBackupSession(session Session) (savedBackup, error) {
 	}
 
 	s.sessionListings = nil
-	s.cacheSession(id)
+	s.cacheSession(id, session)
 	s.logger.Printf("session=%s directory=%q files=%d errors=%d", id, session.Directory, len(session.Files), len(session.Errors))
 	if session.Status == sessionFailed {
 		return savedBackup{id, session}, fmt.Errorf("session failed: %d errors", len(session.Errors))

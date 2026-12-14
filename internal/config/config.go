@@ -48,8 +48,8 @@ func DefaultPath(binaryDirectory string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	_, writeErr := fmt.Fprintf(f, `# Local path or HTTP(S) URL. Relative paths use this file's directory.
-storage: .
+	_, writeErr := fmt.Fprintf(f, `# Local backups live beside this file. Uncomment to use a remote server.
+# server: https://backup.example.org
 
 # Files and directories. An empty list requires a path on the command line.
 # directories:
@@ -91,7 +91,7 @@ retention:
 	return name, errors.Join(writeErr, f.Close())
 }
 
-// Relative storage and source paths use the selected configuration directory.
+// Relative source paths use the selected configuration directory.
 func LoadAt(name, binaryDirectory string) (Config, error) {
 	if name == "" {
 		var err error
@@ -104,7 +104,7 @@ func LoadAt(name, binaryDirectory string) (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
-	c := Config{Storage: ".", Workers: DefaultWorkers, Path: name, Sources: map[string]string{}}
+	c := Config{Workers: DefaultWorkers, Path: name, Sources: map[string]string{}}
 	b, err := os.ReadFile(name)
 	if err != nil {
 		return c, err
@@ -117,7 +117,7 @@ func LoadAt(name, binaryDirectory string) (Config, error) {
 	if err := yaml.Unmarshal(b, &fields); err != nil {
 		return c, err
 	}
-	for _, key := range []string{"storage", "directories", "workers", "chunking", "exclude", "retention"} {
+	for _, key := range []string{"directories", "workers", "chunking", "exclude", "retention"} {
 		c.Sources[key] = "default"
 		if node, ok := fields[key]; ok && node.Tag != "!!null" {
 			c.Sources[key] = "config"
@@ -125,9 +125,6 @@ func LoadAt(name, binaryDirectory string) (Config, error) {
 		if _, ok := os.LookupEnv("HOBALIGHT_" + strings.ToUpper(key)); ok {
 			c.Sources[key] = "HOBALIGHT_" + strings.ToUpper(key)
 		}
-	}
-	if v, ok := os.LookupEnv("HOBALIGHT_STORAGE"); ok {
-		c.Storage = v
 	}
 	if v, ok := os.LookupEnv("HOBALIGHT_DIRECTORIES"); ok {
 		if err := decodeYAMLDocument(strings.NewReader(v), &c.Directories, false); err != nil && !errors.Is(err, io.EOF) {
@@ -188,22 +185,10 @@ func LoadAt(name, binaryDirectory string) (Config, error) {
 	if c.Workers < 1 {
 		return c, errors.New("workers must be a positive integer")
 	}
-	if c.Storage == "" {
-		c.Storage = "."
-	}
-	if c.Storage == "~" || strings.HasPrefix(c.Storage, "~/") || strings.HasPrefix(c.Storage, "~"+string(filepath.Separator)) {
-		home, homeErr := os.UserHomeDir()
-		if homeErr != nil {
-			return c, fmt.Errorf("resolve storage home directory: %w", homeErr)
+	if c.Server != "" {
+		if u, err := objectapi.StorageURL(c.Server); err != nil || u == nil {
+			return c, fmt.Errorf("server: invalid storage URL %q (expected HTTP or HTTPS)", c.Server)
 		}
-		c.Storage = filepath.Join(home, filepath.FromSlash(c.Storage[1:]))
-	}
-	endpoint, err := objectapi.StorageURL(c.Storage)
-	if err != nil {
-		return c, err
-	}
-	if endpoint == nil && !filepath.IsAbs(c.Storage) {
-		c.Storage = filepath.Join(filepath.Dir(name), c.Storage)
 	}
 	for i := range c.Directories {
 		source := &c.Directories[i]
@@ -217,10 +202,13 @@ func LoadAt(name, binaryDirectory string) (Config, error) {
 			source.Path = filepath.Join(filepath.Dir(name), source.Path)
 		}
 	}
-	if endpoint == nil {
-		c.Storage, err = filepath.Abs(c.Storage)
+	return c, nil
+}
+func (c Config) Endpoint() string {
+	if c.Server != "" {
+		return c.Server
 	}
-	return c, err
+	return filepath.Dir(c.Path)
 }
 
 func (c *Config) decodeSettings(b []byte) error {
@@ -229,6 +217,7 @@ func (c *Config) decodeSettings(b []byte) error {
 	document := struct {
 		*Config         `yaml:",inline"`
 		LegacyTrashDays *int      `yaml:"trash_retention_days"`
+		IgnoredStorage  yaml.Node `yaml:"storage"`
 		IgnoredHeader   yaml.Node `yaml:"store_format"`
 	}{Config: c}
 	if err := decodeYAMLDocument(bytes.NewReader(b), &document, true); err != nil && !errors.Is(err, io.EOF) {
@@ -275,6 +264,6 @@ type Config struct {
 	Sources      map[string]string     `yaml:"-"`
 	Exclude      []string              `yaml:"exclude,omitempty"`
 	Workers      int                   `yaml:"workers,omitempty"`
-	Storage      string                `yaml:"storage"`
+	Server       string                `yaml:"server,omitempty"`
 	Directories  []Source              `yaml:"directories"`
 }

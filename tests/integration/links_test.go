@@ -11,14 +11,16 @@ import (
 func TestIntegrationLinksAndNestedStore(t *testing.T) {
 	c := newCLI(t)
 	c.storage = filepath.Join(c.source, "store")
-	c.ok("list")
+	config := filepath.Join(c.storage, "hobalight.conf")
+	writeFile(t, config, nil)
+	c.ok("--config", config, "list")
 	writeFile(t, filepath.Join(c.source, "file"), []byte("contents"))
 	if err := os.Symlink("file", filepath.Join(c.source, "file-link")); err != nil {
 		t.Skipf("symlinks unavailable: %v", err)
 	}
 	must(t, os.Symlink(".", filepath.Join(c.source, "directory-link")))
 	must(t, os.Symlink("missing", filepath.Join(c.source, "broken")))
-	c.failsCode(2, "session incomplete", "backup", c.source)
+	c.failsCode(2, "session incomplete", "--config", config, "backup", c.source)
 	refs := c.refs()
 	if len(refs) != 1 {
 		t.Fatal("partial session not published")
@@ -28,7 +30,7 @@ func TestIntegrationLinksAndNestedStore(t *testing.T) {
 		t.Fatalf("unexpected session: %+v", session)
 	}
 	dest := filepath.Join(c.root, "restore")
-	c.fails("file was not backed up", "restore-to", refs[0].Session[:8], ".", dest)
+	c.fails("file was not backed up", "--config", config, "restore-to", refs[0].Session[:8], ".", dest)
 	assertTree(t, dest, map[string][]byte{"file": []byte("contents"), "file-link": []byte("contents")})
 	info, err := os.Lstat(filepath.Join(dest, "file-link"))
 	must(t, err)

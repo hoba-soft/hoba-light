@@ -32,11 +32,12 @@ try {
     Invoke-Msi '/i' $current
     Assert-Version (Join-Path $root 'hl.exe') $Version
     $combined = Join-Path $root 'hl.exe'
-    $smokeConfig = Join-Path $testProfile 'smoke.yaml'
+    $smokeConfig = Join-Path $testProfile 'repository/hobalight.conf'
     $smokeSource = Join-Path $testProfile 'source'
     $smokeRestore = Join-Path $testProfile 'restored'
     New-Item -ItemType Directory -Path $smokeSource | Out-Null
-    Set-Content $smokeConfig 'storage: repository'
+    New-Item -ItemType Directory -Path (Split-Path $smokeConfig) | Out-Null
+    Set-Content $smokeConfig 'directories: []'
     $example = Join-Path $smokeSource 'example.txt'
     Set-Content $example 'installed Hoba Light backup smoke test'
     & $combined --config $smokeConfig backup $smokeSource

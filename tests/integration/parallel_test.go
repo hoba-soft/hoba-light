@@ -47,7 +47,7 @@ func TestIntegrationBackupShowsSourceAndFile(t *testing.T) {
 	other := filepath.Join(c.root, "other")
 	writeFile(t, filepath.Join(c.source, "one.txt"), []byte("one"))
 	writeFile(t, filepath.Join(other, "two.txt"), []byte("two"))
-	config := filepath.Join(c.root, "progress.conf")
+	config := filepath.Join(c.storage, "progress.conf")
 	yamlFile(t, config, Config{Directories: []Source{{Path: c.source}, {Path: other}}, Workers: 2})
 	out := c.ok("--config", config, "backup")
 	if !strings.Contains(out, "\n\nBacking up: "+filepath.ToSlash(other)) {

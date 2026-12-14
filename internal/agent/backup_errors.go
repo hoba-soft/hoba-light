@@ -35,6 +35,6 @@ func (s *Agent) saveFailedBackup(session Session, cause error) (savedBackup, err
 		return savedBackup{}, errors.Join(cause, fmt.Errorf("save failed session: %w", err))
 	}
 	s.sessionListings = nil
-	s.cacheSession(id)
+	s.cacheSession(id, session)
 	return savedBackup{id, session}, cause
 }

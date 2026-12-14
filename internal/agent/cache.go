@@ -1,93 +1,36 @@
 package agent
 
 import (
-	"bytes"
 	"errors"
 	"fmt"
 	"io"
-	"os"
 	"path/filepath"
-	"strings"
-
-	"gopkg.in/yaml.v3"
+	"reflect"
 )
 
-// Each configured endpoint has its own local cache. Storage never sees this path.
-func cacheDirectory(configPath, endpoint string) string {
-	return filepath.Join(filepath.Dir(configPath), "sessions", hash([]byte(endpoint)))
+func cacheDirectory(configPath string) string {
+	return filepath.Join(filepath.Dir(configPath), "sessions")
 }
-func (s *Agent) cachedReference(id string) (Reference, bool) {
-	if s.cacheDir == "" {
-		return Reference{}, false
-	}
-	data, err := os.ReadFile(filepath.Join(s.cacheDir, id+".yaml"))
-	var ref Reference
-	if err != nil || yaml.Unmarshal(data, &ref) != nil || ref.Session != id || !validReferenceListing(ref) {
-		return Reference{}, false
-	}
-	return ref, true
-}
-func (s *Agent) saveReference(ref Reference) (bool, error) {
-	if s.cacheDir == "" {
-		return false, nil
-	}
-	data, err := encode(ref)
-	if err != nil {
-		return false, err
-	}
-	if err = os.MkdirAll(s.cacheDir, 0700); err != nil {
-		return false, err
-	}
-	target := filepath.Join(s.cacheDir, ref.Session+".yaml")
-	old, err := os.ReadFile(target)
-	if err == nil && bytes.Equal(old, data) {
-		return false, nil
-	}
-	if err == nil {
-		var oldRef Reference
-		if yaml.Unmarshal(old, &oldRef) == nil && oldRef.Format > referenceFormat {
-			return false, fmt.Errorf("unsupported cache format %d", oldRef.Format)
-		}
-	}
-	temp, err := os.CreateTemp(s.cacheDir, ".session-*")
-	if err != nil {
-		return false, err
-	}
-	defer os.Remove(temp.Name())
-	_, writeErr := temp.Write(data)
-	if err = errors.Join(writeErr, temp.Close()); err != nil {
-		return false, err
-	}
-	if err = os.Rename(temp.Name(), target); err != nil {
-		return false, err
-	}
-	return true, nil
-}
-func (s *Agent) cacheSession(id string) {
+
+func (s *Agent) cacheSession(id string, session Session) {
 	if s.cacheDir == "" {
 		return
 	}
-	ref, err := s.buildReference(id)
+	ref, err := s.referenceFromSession(id, session)
 	if err == nil {
-		_, err = s.saveReference(ref)
+		err = s.saveListing(ref, session)
 	}
 	if err != nil {
 		s.logger.Printf("session cache %s: %v; run refresh to rebuild", id, err)
 	}
 }
 
-// refresh rebuilds local display data from authoritative objects via the API.
+// Take the cache inventory first. Never prune a session published while
+// fetching the authoritative inventory.
 func (s *Agent) refresh(out io.Writer) error {
-	var entries []os.DirEntry
-	var failures []error
-	// Only prune entries that existed before storage took its inventory.
-	// A concurrent backup may publish new references while refresh is running.
-	if s.cacheDir != "" {
-		var err error
-		entries, err = os.ReadDir(s.cacheDir)
-		if err != nil && !errors.Is(err, os.ErrNotExist) {
-			failures = append(failures, err)
-		}
+	existing, err := s.indexedIDs()
+	if err != nil {
+		return err
 	}
 	ids, err := s.client.Sessions()
 	if err != nil {
@@ -95,34 +38,36 @@ func (s *Agent) refresh(out io.Writer) error {
 	}
 	live := make(map[string]bool, len(ids))
 	refreshed, unchanged, failed := 0, 0, 0
-	s.sessionListings = make(map[string]Reference)
+	var failures []error
+	s.sessionListings = nil
 	for _, id := range ids {
 		live[id] = true
-		ref, err := s.buildReference(id)
-		changed := false
+		var session Session
+		var ref Reference
+		err = s.read(id, 'S', &session)
 		if err == nil {
-			changed, err = s.saveReference(ref)
+			ref, err = s.makeReference(id, session, false)
+		}
+		old, ok := s.cachedReference(id)
+		if err == nil {
+			err = s.saveListing(ref, session)
 		}
 		if err != nil {
 			failed++
 			failures = append(failures, fmt.Errorf("session %s: %w", id, err))
-			continue
-		}
-		s.sessionListings[id] = ref
-		if changed {
-			refreshed++
-		} else {
+		} else if ok && reflect.DeepEqual(ref, old) {
 			unchanged++
+		} else {
+			refreshed++
 		}
 	}
-	for _, entry := range entries {
-		id, ok := strings.CutSuffix(entry.Name(), ".yaml")
-		if entry.Type().IsRegular() && ok && validID(id, 'S') && !live[id] {
-			if err := os.Remove(filepath.Join(s.cacheDir, entry.Name())); err != nil && !errors.Is(err, os.ErrNotExist) {
-				failures = append(failures, err)
-			}
+	var stale []string
+	for _, id := range existing {
+		if !live[id] {
+			stale = append(stale, id)
 		}
 	}
+	failures = append(failures, s.pruneIndex(stale))
 	_, err = fmt.Fprintf(out, "Sessions: %d refreshed, %d unchanged, %d failed\n", refreshed, unchanged, failed)
 	return errors.Join(append(failures, err)...)
 }

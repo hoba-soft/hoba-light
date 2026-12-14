@@ -24,7 +24,7 @@ func newStore(t *testing.T, root string) *Agent {
 	client.HTTP = http
 
 	a := New(client, root, sourceplugin.Embedded)
-	a.cacheDir = cacheDirectory(filepath.Join(t.TempDir(), "config"), root)
+	a.cacheDir = cacheDirectory(filepath.Join(t.TempDir(), "config"))
 	service := &fixtureService{owner: owner, stop: stop, closeRepo: closeRepo}
 	fixtureServices.Store(a, service)
 	t.Cleanup(func() { service.stop(); _ = service.closeRepo(); fixtureServices.Delete(a) })

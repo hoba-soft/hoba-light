@@ -4,8 +4,16 @@
 
 - Set `retention.trash_days` alongside `days` and `sessions`. The default
   stays at 30 days. The old `trash_retention_days` setting still works.
-- Remove `transport` and `storage_binary` from existing configs. The
-  `storage` path or URL determines how clients connect.
+- **Before upgrading**, move your config into the local repository and
+  check relative source paths. For remote backups, set `server` to the
+  HTTP(S) URL. Without it, clients use the configuration directory.
+  The old `storage` field and `HOBALIGHT_STORAGE` are ignored. Replace
+  `--storage` with `--config /path/to/hobalight.conf` and remove
+  `transport` and `storage_binary`.
+- Browse directories using one SQLite index for all sessions at
+  `sessions/index.sqlite` beside the config. Backups and reads populate
+  the index. Even for encrypted backups, paths and session metadata
+  are visible locally. The index contains no file contents or passwords.
 - New stores use the object layout without a format setting or a separate
   config. Upgrade all clients before removing old store markers. Version
   1.8 needs `store_format: 1` and earlier versions need `store.yaml`.

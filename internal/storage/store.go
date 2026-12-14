@@ -37,11 +37,12 @@ func storeWithBackend(backend storageBackend) *Storage {
 
 // openStore creates a store in a missing or empty directory, or accepts an
 // existing store. A non-empty executable directory also supports portable stores.
-func openStore(root string) (*Storage, error) {
-	info, err := readStoreInfo(root)
+func openStore(root string) (*Storage, error) { return openConfiguredStore(root, storeMarker) }
+func openConfiguredStore(root, configName string) (*Storage, error) {
+	info, err := configuredStoreInfo(root, configName)
 	if errors.Is(err, os.ErrNotExist) {
-		initErr := initializeStore(root)
-		info, err = readStoreInfo(root)
+		initErr := initializeStore(root, configName)
+		info, err = configuredStoreInfo(root, configName)
 		if errors.Is(err, os.ErrNotExist) && initErr != nil {
 			return nil, initErr
 		}
@@ -55,7 +56,8 @@ func openStore(root string) (*Storage, error) {
 	return readyStore(root, info)
 }
 
-func readStoreInfo(root string) (storeInfo, error) {
+func readStoreInfo(root string) (storeInfo, error) { return configuredStoreInfo(root, storeMarker) }
+func configuredStoreInfo(root, configName string) (storeInfo, error) {
 	// Read the transient claim first. A concurrent opener may publish the
 	// objects directory and remove its claim between these reads.
 	pending, pendingErr := readPublishedFile(filepath.Join(root, storeInitStage, pendingMarker))
@@ -71,7 +73,7 @@ func readStoreInfo(root string) (storeInfo, error) {
 		if old.pending() || old.Format != storeFormat || old.Initializing {
 			return old, nil
 		}
-		if err := checkObjectLayout(root); err != nil {
+		if err := checkObjectLayout(root, configName); err != nil {
 			return storeInfo{}, fmt.Errorf("storage %s is damaged: %v", root, err)
 		}
 		return old, nil
@@ -86,7 +88,7 @@ func readStoreInfo(root string) (storeInfo, error) {
 		}
 		return info, nil
 	}
-	if err := checkObjectLayout(root); err != nil {
+	if err := checkObjectLayout(root, configName); err != nil {
 		return storeInfo{}, err
 	}
 	return storeInfo{Format: storeFormat}, nil
@@ -94,7 +96,7 @@ func readStoreInfo(root string) (storeInfo, error) {
 
 // Validate the bucket layout without reading the full backup on every open.
 // Empty stores have no object identities yet, so also check the root contents.
-func checkObjectLayout(root string) error {
+func checkObjectLayout(root, configName string) error {
 	dir := filepath.Join(root, "objects")
 	info, err := os.Lstat(dir)
 	if err != nil {
@@ -143,10 +145,10 @@ func checkObjectLayout(root string) error {
 	if problem != nil {
 		return fmt.Errorf("unrecognized storage layout: %v", problem)
 	}
-	return checkEmptyStoreRoot(root)
+	return checkEmptyStoreRoot(root, configName)
 }
 
-func checkEmptyStoreRoot(root string) error {
+func checkEmptyStoreRoot(root, configName string) error {
 	entries, err := os.ReadDir(root)
 	if err != nil {
 		return err
@@ -163,7 +165,7 @@ func checkEmptyStoreRoot(root string) error {
 				continue
 			}
 		default:
-			if e.Type().IsRegular() && strings.HasPrefix(name, ".backup-") {
+			if e.Type().IsRegular() && (strings.HasPrefix(name, ".backup-") || name == configName) {
 				continue
 			}
 			if isExecutableDirectory(root) {
@@ -175,8 +177,9 @@ func checkEmptyStoreRoot(root string) error {
 	return nil
 }
 
-func readStore(root string) (*Storage, error) {
-	info, err := readStoreInfo(root)
+func readStore(root string) (*Storage, error) { return readConfiguredStore(root, storeMarker) }
+func readConfiguredStore(root, configName string) (*Storage, error) {
+	info, err := configuredStoreInfo(root, configName)
 	if errors.Is(err, os.ErrNotExist) {
 		if _, statErr := os.Stat(root); errors.Is(statErr, os.ErrNotExist) {
 			return nil, fmt.Errorf("storage %s is not available: check the storage path", root)

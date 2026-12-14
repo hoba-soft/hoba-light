@@ -23,23 +23,23 @@ func printInfo(name string, c config.Config, out io.Writer) error {
 	}
 	fmt.Fprintf(out, "%s %s %s\n\nPaths:\n  executable: %q\n  working_directory: %q\n", name, Version(), Platform(), binary, cwd)
 	fmt.Fprintf(out, "  config: %q\n", c.Path)
-	fmt.Fprintf(out, "\nEffective settings:\n  storage: %q\n  retention: {days: %d, sessions: %d, trash_days: %d}\n", c.Storage, c.Retention.Days, c.Retention.Sessions, c.Retention.TrashDays)
+	fmt.Fprintf(out, "\nEffective settings:\n  storage: %q\n  retention: {days: %d, sessions: %d, trash_days: %d}\n", filepath.Dir(c.Path), c.Retention.Days, c.Retention.Sessions, c.Retention.TrashDays)
 	fmt.Fprintln(out, "\nStorage paths:")
 	for _, name := range []string{"objects", "trash"} {
-		fmt.Fprintf(out, "  %s: %q\n", name, filepath.Join(c.Storage, name))
+		fmt.Fprintf(out, "  %s: %q\n", name, filepath.Join(filepath.Dir(c.Path), name))
 	}
 	fmt.Fprintf(out, "  restore_default: %q\n", filepath.Join(cwd, "hobalight_restore"))
-	if _, err := os.Stat(c.Storage); errors.Is(err, os.ErrNotExist) {
+	if _, err := os.Stat(filepath.Dir(c.Path)); errors.Is(err, os.ErrNotExist) {
 		fmt.Fprintln(out, "\nStorage: not created or unavailable")
 		return nil
 	} else if err != nil {
 		return err
 	}
-	if _, err := readStoreInfo(c.Storage); errors.Is(err, os.ErrNotExist) {
+	if _, err := configuredStoreInfo(filepath.Dir(c.Path), filepath.Base(c.Path)); errors.Is(err, os.ErrNotExist) {
 		fmt.Fprintln(out, "\nStorage: not initialized")
 		return nil
 	}
-	s, err := readStore(c.Storage)
+	s, err := readConfiguredStore(filepath.Dir(c.Path), filepath.Base(c.Path))
 	if err != nil {
 		return err
 	}

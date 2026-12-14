@@ -116,7 +116,7 @@ func TestMCPBackupKeepsAcknowledgedSessionWhenCacheReadFails(t *testing.T) {
 	source := filepath.Join(root, "source.txt")
 	writeFile(t, source, []byte("data"))
 	agent := agentMCP{
-		config: Config{Storage: server.URL, Path: filepath.Join(root, "config.yaml")},
+		config: Config{Server: server.URL, Path: filepath.Join(root, "config.yaml")},
 		transport: Transport{Source: sourceplugin.Embedded, Connect: func(ctx context.Context, endpoint string) (*objectapi.Client, string, func() error, error) {
 			client, err := objectapi.New(endpoint)
 			if err != nil {

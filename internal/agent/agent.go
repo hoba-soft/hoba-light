@@ -96,7 +96,7 @@ func (s *Agent) putAgent(id string, data []byte) error {
 	}
 	return err
 }
-func (s *Agent) agentReferences() ([]Reference, error) {
+func (s *Agent) agentReferences(stats map[string]tableStats) ([]Reference, error) {
 	ids, err := s.client.Sessions()
 	if err != nil {
 		return nil, err
@@ -105,6 +105,13 @@ func (s *Agent) agentReferences() ([]Reference, error) {
 	previous := s.sessionListings
 	s.sessionListings = make(map[string]Reference)
 	for _, id := range ids {
+		if stats != nil {
+			if ref, st, ok := s.cachedSummary(id); ok {
+				stats[id] = st
+				refs = append(refs, ref)
+				continue
+			}
+		}
 		ref, exists := previous[id]
 		var e error
 		if !exists {
@@ -112,17 +119,16 @@ func (s *Agent) agentReferences() ([]Reference, error) {
 		}
 		if !exists {
 			ref, e = s.buildReference(id)
-			if e == nil {
-				if _, cacheErr := s.saveReference(ref); cacheErr != nil {
-					s.logger.Printf("session cache: %v", cacheErr)
-				}
-			}
 		}
 		if e != nil {
 			return nil, e
 		}
 		refs = append(refs, ref)
-		s.sessionListings[id] = ref
+		if stats != nil {
+			stats[id] = s.referenceStats([]Reference{ref})[id]
+		} else {
+			s.sessionListings[id] = ref
+		}
 	}
 	sort.Slice(refs, func(i, j int) bool {
 		a, _ := time.Parse(time.RFC3339Nano, refs[i].Started)

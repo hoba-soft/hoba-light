@@ -1,7 +1,8 @@
 package agent
 
 import (
-	"encoding/json"
+	"database/sql"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -26,10 +27,10 @@ func TestBrowseCacheLoadsOnlyRequestedDirectory(t *testing.T) {
 		t.Fatalf("bad root: %+v", page)
 	}
 	// The next page must not read the flat listing, session object or siblings.
-	must(t, os.Remove(filepath.Join(s.cacheDir, id+".yaml")))
+
 	sessionBytes := readFile(t, s.object(id))
 	must(t, os.Remove(s.object(id)))
-	must(t, os.WriteFile(s.browseCachePath(id, "parent/child"), []byte("broken"), 0600))
+	cacheExec(t, s, "UPDATE paths SET name='../broken' WHERE parent='parent/child'")
 	page, err = s.browseSessionPage(ref, "parent")
 	must(t, err)
 	page.refresh()
@@ -75,7 +76,7 @@ func TestBrowseCacheRebuildAndUnavailableCache(t *testing.T) {
 	ref := refs[0]
 	_, err = s.browseSessionPage(ref, "")
 	must(t, err)
-	must(t, os.WriteFile(s.browseCachePath(ref.Session, "child"), []byte("broken"), 0600))
+	cacheExec(t, s, "UPDATE objects SET hash='broken'")
 	page, err := s.browseSessionPage(ref, "child")
 	must(t, err)
 	page.refresh()
@@ -106,9 +107,7 @@ func TestBrowseCacheRejectsInvalidEntries(t *testing.T) {
 	ref := refs[0]
 	_, err = s.browseSessionPage(ref, "")
 	must(t, err)
-	filename := s.browseCachePath(ref.Session, "")
-	data := []byte(`{"format":1,"session":"` + ref.Session + `","directory":"","entries":[{"name":"../outside","id":"invalid"}]}`)
-	must(t, os.WriteFile(filename, data, 0600))
+	cacheExec(t, s, "UPDATE paths SET name='../outside'")
 	if _, err = s.readBrowseCache(ref, ""); err == nil {
 		t.Fatal("accepted invalid cached path")
 	}
@@ -116,19 +115,20 @@ func TestBrowseCacheRejectsInvalidEntries(t *testing.T) {
 
 func BenchmarkBrowseWarmDirectory(b *testing.B) {
 	s := &Agent{cacheDir: b.TempDir()}
-	ref := Reference{Session: strings.Repeat("a", 64) + "S"}
-	cached := browseCachePage{Format: browseCacheFormat, Session: ref.Session, Directory: "parent", Entries: []browseCacheEntry{
-		{Name: "child", Directory: true}, {Name: "one.txt", ID: strings.Repeat("b", 64) + "F"}, {Name: "two.txt", ID: strings.Repeat("c", 64) + "F"},
-	}}
-	filename := s.browseCachePath(ref.Session, "parent")
-	if err := os.MkdirAll(filepath.Dir(filename), 0700); err != nil {
-		b.Fatal(err)
-	}
-	data, err := json.Marshal(cached)
+	db, err := s.connectIndex()
 	if err != nil {
 		b.Fatal(err)
 	}
-	if err = os.WriteFile(filename, data, 0600); err != nil {
+	defer db.Close()
+	s.index = func() (*sql.DB, error) { return db, nil }
+	ref := Reference{Session: strings.Repeat("a", 64) + "S"}
+	session := Session{Directory: "/root", Started: "2026-01-01T00:00:00Z"}
+	files := []ReferenceFile{{ID: strings.Repeat("a", 64) + "F", Path: "parent/child/test"}, {ID: strings.Repeat("b", 64) + "F", Path: "parent/one.txt"}, {ID: strings.Repeat("c", 64) + "F", Path: "parent/two.txt"}}
+	for i := 0; i < 20000; i++ {
+		files = append(files, ReferenceFile{ID: fmt.Sprintf("%064xF", i), Path: fmt.Sprintf("other/%d/%d", i/10, i)})
+	}
+	ref.Files = &files
+	if err := s.saveListing(ref, session); err != nil {
 		b.Fatal(err)
 	}
 	b.ReportAllocs()

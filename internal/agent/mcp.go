@@ -160,5 +160,5 @@ type mcpInfo struct {
 }
 
 func (a *agentMCP) info(context.Context, struct{}) (mcpInfo, error) {
-	return mcpInfo{Version: Version(), Config: a.config.Path, Storage: a.config.Storage, Transport: a.transport.Name}, nil
+	return mcpInfo{Version: Version(), Config: a.config.Path, Storage: a.config.Endpoint(), Transport: a.transport.Name}, nil
 }

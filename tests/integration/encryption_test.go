@@ -25,8 +25,8 @@ func TestIntegrationEncryptionAndPlaintextReuse(t *testing.T) {
 	env := map[string]string{"HOBALIGHT_PASSWORD": "correct horse battery"}
 	profile, err := objectcrypto.NewProfile(env["HOBALIGHT_PASSWORD"])
 	must(t, err)
-	configName := filepath.Join(c.root, "encrypted.conf")
-	yamlFile(t, configName, Config{Storage: c.storage, Encryption: &profile, Workers: 2})
+	configName := filepath.Join(c.storage, "encrypted.conf")
+	yamlFile(t, configName, Config{Encryption: &profile, Workers: 2})
 	var saved struct {
 		Encryption map[string]string `yaml:"encryption"`
 	}
@@ -46,6 +46,10 @@ func TestIntegrationEncryptionAndPlaintextReuse(t *testing.T) {
 	writeFile(t, filepath.Join(c.source, "new.txt"), bytes.Repeat([]byte("encrypted content\n"), 10000))
 	env["HOBALIGHT_PASSWORD_1"] = "different-read-password"
 	run("backup", c.source)
+	index := readFile(t, filepath.Join(c.cacheDir(), "index.sqlite"))
+	if !bytes.Contains(index, []byte("new.txt")) || bytes.Contains(index, []byte("encrypted content")) || bytes.Contains(index, []byte(env["HOBALIGHT_PASSWORD"])) {
+		t.Fatal("expected only metadata for encrypted files in cache")
+	}
 	delete(env, "HOBALIGHT_PASSWORD_1")
 	if !bytes.Equal(oldF, readFile(t, c.object(originalF))) || !bytes.Equal(oldB, readFile(t, c.object(originalB))) {
 		t.Fatal("legacy objects rewritten")
@@ -122,8 +126,8 @@ func TestIntegrationPerSourceEncryption(t *testing.T) {
 	for _, root := range roots {
 		writeFile(t, filepath.Join(root, "file"), []byte(root))
 	}
-	configuration := Config{Storage: c.storage, Directories: []Source{{Path: roots[0]}, {Path: roots[1], Encryption: &pa}, {Path: roots[2], Encryption: &pb}}}
-	path := filepath.Join(c.root, "sources.conf")
+	configuration := Config{Directories: []Source{{Path: roots[0]}, {Path: roots[1], Encryption: &pa}, {Path: roots[2], Encryption: &pb}}}
+	path := filepath.Join(c.storage, "sources.conf")
 	yamlFile(t, path, configuration)
 	env := map[string]string{"HOBALIGHT_CONFIG": path, "HOBALIGHT_PASSWORD": "source-b", "HOBALIGHT_PASSWORD_1": "unrelated", "HOBALIGHT_PASSWORD_7": "source-a"}
 	run := func(args ...string) string {
@@ -203,17 +207,18 @@ func TestBrowseKeepsReadableSessionsWhenKeyIsUnavailable(t *testing.T) {
 	password := "browser fixture password"
 	profile, err := objectcrypto.NewProfile(password)
 	must(t, err)
-	encryptedConfig := filepath.Join(c.root, "encrypted.yaml")
-	yamlFile(t, encryptedConfig, Config{Storage: c.storage, Encryption: &profile})
+	encryptedConfig := filepath.Join(c.storage, "encrypted.yaml")
+	yamlFile(t, encryptedConfig, Config{Encryption: &profile})
 	writeFile(t, filepath.Join(c.source, "encrypted.txt"), []byte("requires a key"))
 	out, err := c.command(map[string]string{"HOBALIGHT_PASSWORD": password}, "--config", encryptedConfig, "backup", c.source)
 	if err != nil {
 		t.Fatalf("encrypted backup: %v\n%s", err, out)
 	}
 
-	// Use a fresh configuration directory so both session headers come from storage.
-	readConfig := filepath.Join(c.root, "fresh", "agent.yaml")
-	yamlFile(t, readConfig, Config{Storage: c.storage})
+	// Clear the local index so both session headers come from storage.
+	readConfig := filepath.Join(c.storage, "agent.yaml")
+	must(t, os.RemoveAll(c.cacheDir()))
+	yamlFile(t, readConfig, Config{})
 	out, err = c.commandInput(nil, "\n\n\nrq", "--config", readConfig, "browse")
 	if err != nil || !strings.Contains(out, "Skipped sessions: 1") || !strings.Contains(out, plain[:8]) {
 		t.Fatalf("browse hid the readable session: %v\n%s", err, out)

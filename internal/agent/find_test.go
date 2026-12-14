@@ -65,7 +65,7 @@ func TestFindScopesAndReferenceMetadata(t *testing.T) {
 
 func TestFindSelectedSessionIgnoresUnrelatedCorruption(t *testing.T) {
 	s, selected, fileID, _ := verifyFixture(t)
-	must(t, os.Remove(filepath.Join(s.cacheDir, selected+".yaml")))
+	must(t, os.RemoveAll(s.cacheDir))
 	broken := strings.Repeat("0", 64) + "S"
 	writeFile(t, s.object(broken), []byte("damaged session"))
 

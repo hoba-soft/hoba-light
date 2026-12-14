@@ -54,7 +54,15 @@ func (s *Agent) read(id string, kind byte, out any) error {
 	if err != nil {
 		return err
 	}
-	return decodeObject(id, kind, b, out)
+	if err := decodeObject(id, kind, b, out); err != nil {
+		return err
+	}
+	if f, ok := out.(*File); ok && kind == 'F' {
+		s.rememberFile(id, f.Identity)
+	} else if session, ok := out.(*Session); ok && kind == 'S' && s.cacheDir != "" {
+		s.saveBrowseHeader(cacheHeader(id, *session), *session)
+	}
+	return nil
 }
 func decodeObject(id string, kind byte, b []byte, out any) error {
 	if !validID(id, kind) {

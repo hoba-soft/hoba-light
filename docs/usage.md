@@ -91,7 +91,7 @@ The config is created at `~/.hobalight/hobalight.conf` on macOS/Linux or
 by default. To change this, edit the config:
 
 ```yaml
-storage: /path/to/backups
+# server: https://backup.example.org
 directories:
   - /path/to/documents
   - path: /path/to/projects
@@ -103,11 +103,9 @@ exclude:
   - 'cache/'
 ```
 
-`storage` also accepts an `http://` or `https://` URL implementing the object API.
-For a local path, `hl` runs storage in the same process. Maintenance
-commands (`delete`, `verify`, `gc`) need a local path on the storage host.
-
-Relative storage and configured source paths use the config's directory.
+The configuration directory is the local repository. Set `server` to an
+HTTP(S) URL for a remote client. Maintenance commands and `serve` always
+use the local configuration directory. Relative source paths use that directory.
 Command paths use the working directory. Use `/` in Windows YAML paths.
 
 Use `hl --config /path/to/hobalight.conf <command>` for another config.
@@ -116,7 +114,7 @@ A `hobalight.conf` beside the executable also takes priority over the home confi
 Use `hl storage-info` for local repository settings,
 locks and disk usage.
 
-Settings can also be set with `HOBALIGHT_CONFIG`, `HOBALIGHT_STORAGE`,
+Settings can also be set with `HOBALIGHT_CONFIG`,
 `HOBALIGHT_DIRECTORIES`, `HOBALIGHT_WORKERS`, `HOBALIGHT_EXCLUDE` and
 `HOBALIGHT_TRASH_RETENTION_DAYS`. Directory and exclusion values are YAML lists.
 
@@ -181,11 +179,10 @@ objects. Old `blob` metadata remains readable; no migration is needed. Restore,
 view and diff read the saved references regardless of the current setting.
 Use the updated agent and storage together; older binaries cannot read `chunks`.
 
-Browse keeps a local directory index alongside the session cache. The first
-opening of an older session builds this index; later openings read only the
-requested directory. Missing or invalid directory pages are rebuilt. An
-unwritable cache falls back to browsing the stored metadata. Combined history,
-search and comparison can still scan multiple sessions.
+Backups and object reads populate a shared SQLite index. Opening a cached
+directory reads only its children. The first visit to an older session can
+require a full scan. Browsing falls back to stored objects if the index is
+unavailable. Search and comparison may still scan multiple sessions.
 
 ## Find and restore
 
@@ -260,7 +257,7 @@ hl --retention-days 30 --retention-sessions 10 gc --dry-run
 ```
 
 The standalone storage command accepts flags and environment variables.
-Use `HOBALIGHT_STORAGE` for the repository path, `HOBALIGHT_TRASH_RETENTION_DAYS`
+Use `HOBALIGHT_CONFIG` for the configuration file, `HOBALIGHT_TRASH_RETENTION_DAYS`
 for trash retention (1–365000), or `HOBALIGHT_RETENTION='{days: 30, sessions: 10}'`
 for session retention (days 0–365000, sessions nonnegative). Flags take precedence.
 Combined maintenance commands read retention settings from the agent config.
@@ -276,23 +273,24 @@ available for `verify --repair`.
 
 ## Connecting to storage
 
-Run `hl serve --listen 127.0.0.1:55000` with a local storage path. On the client, set
-`storage: http://127.0.0.1:55000` in the agent configuration.
+Run `hl serve --listen 127.0.0.1:55000` on the storage host. On the client, set
+`server: http://127.0.0.1:55000` in the agent configuration.
 See [storage design](storage-backends.md) for the server command.
 All commands share `hobalight.conf`. Backup logs go to `logs/` and the session
-cache goes to `sessions/<endpoint-hash>/` beside the config. New sessions and
+cache goes to `sessions/index.sqlite` beside the config. New sessions and
 logs record the client name and version. Run `hl refresh` to rebuild the cache
 after upgrading. Previous logs remain in `agent-logs/` until moved.
 Log names use local time, the client executable and the command, for example
 `2026-12-14_17-43-17_hl_backup.log`. A second log in the same second gets
 the suffix `_2`. Timestamps inside the log use UTC.
 
-A filesystem path selects the embedded storage over a pipe. An HTTP(S)
-URL selects the remote service. Remove `transport` and `storage_binary`
-from old configuration files before upgrading.
+When upgrading, move the config to your repository or set `server` for
+a remote client. Check relative paths and use `hl info` before backing up.
+The old `storage` key and `HOBALIGHT_STORAGE` have no effect. Remove
+`transport` and `storage_binary` and replace `--storage` with `--config`
+pointing to the file. Without `server`, clients use the embedded pipe.
 
-Hoba Light checks the layout of `objects/` when opening a store. A separate
-storage directory needs no configuration file. Clients can still read
+Hoba Light checks the layout of `objects/` when opening a store. Clients can still read
 older stores. Keep `store_format: 1` while using 1.8 clients and keep
 `store.yaml` for earlier versions. Upgrade all clients before creating
 a store without those markers.

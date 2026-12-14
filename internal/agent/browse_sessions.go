@@ -1,53 +1,15 @@
 package agent
 
 import (
-	"bufio"
 	"context"
 	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
 	"sort"
-	"strings"
 	"time"
 
 	"github.com/hoba-soft/hoba-light/internal/model"
 	"github.com/hoba-soft/hoba-light/internal/objectcrypto"
-	"gopkg.in/yaml.v3"
 )
-
-// The local listing has a YAML header followed by the derived file list.
-// Decode only the header so the initial screen never needs the list.
-func (s *Agent) browseCachedHeader(id string) (Reference, bool) {
-	var ref Reference
-	if s.cacheDir == "" {
-		return ref, false
-	}
-	f, err := os.Open(filepath.Join(s.cacheDir, id+".yaml"))
-	if err != nil {
-		return ref, false
-	}
-	defer f.Close()
-	scanner := bufio.NewScanner(f)
-	scanner.Buffer(make([]byte, 4096), diffMetadataLimit)
-	var header strings.Builder
-	for scanner.Scan() {
-		line := scanner.Text()
-		if strings.HasPrefix(line, "files:") {
-			break
-		}
-		if header.Len()+len(line)+1 > diffMetadataLimit {
-			return ref, false
-		}
-		header.WriteString(line)
-		header.WriteByte('\n')
-	}
-	if scanner.Err() != nil || yaml.Unmarshal([]byte(header.String()), &ref) != nil || ref.Session != id || ref.Format > referenceFormat {
-		return ref, false
-	}
-	_, err = time.Parse(time.RFC3339Nano, ref.Started)
-	return ref, err == nil
-}
 
 func (s *Agent) browseReferences(onSkipped func(error), onSession ...func(Reference, Session)) ([]Reference, error) {
 	ids, err := s.client.Sessions()
@@ -65,11 +27,7 @@ func (s *Agent) browseReferences(onSkipped func(error), onSession ...func(Refere
 			return nil, errors.New("invalid session ID from storage")
 		}
 		ref, session, headerOK := s.browseSessionHeader(id)
-		ok := headerOK
-		if !ok {
-			ref, ok = s.browseCachedHeader(id)
-		}
-		if !ok || (len(onSession) != 0 && !headerOK) {
+		if !headerOK {
 			var err error
 			session, err = s.scanDiffSession(ctx, id, func(string) error { return nil })
 			if err != nil {
@@ -123,7 +81,18 @@ type browseFile struct {
 
 func (s *Agent) browseFiles(ref Reference) ([]browseFile, error) {
 	cached, ok := s.cachedReference(ref.Session)
-	session, files, err := s.filesWithReference(ref.Session, cached, ok)
+	var session Session
+	var headerOK bool
+	if ok {
+		_, session, headerOK = s.browseSessionHeader(ref.Session)
+	}
+	var files []sessionFile
+	var err error
+	if headerOK {
+		files, _ = referenceFiles(cached)
+	} else {
+		session, files, err = s.filesWithReference(ref.Session, cached, ok)
+	}
 	if err != nil {
 		return nil, err
 	}

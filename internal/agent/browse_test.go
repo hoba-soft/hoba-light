@@ -4,7 +4,6 @@ import (
 	"context"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"github.com/hoba-soft/hoba-light/internal/model"
@@ -18,14 +17,9 @@ func TestBrowseHeaderDoesNotDecodeFileListing(t *testing.T) {
 	id, err := s.backup(source)
 	must(t, err)
 
-	filename := filepath.Join(s.cacheDir, id+".yaml")
-	before, _, ok := strings.Cut(string(readFile(t, filename)), "files:")
-	if !ok {
-		t.Fatal("fixture did not write a cached listing")
-	}
-	writeFile(t, filename, []byte(before+"files: [invalid\n"))
+	cacheExec(t, s, "UPDATE objects SET hash='invalid'")
 	must(t, os.Remove(s.object(id)))
-	if ref, ok := s.browseCachedHeader(id); !ok || ref.Session != id || ref.Files != nil {
+	if ref, _, ok := s.browseSessionHeader(id); !ok || ref.Session != id || ref.Files != nil {
 		t.Fatalf("opening screen must be able to read the header alone: %+v", ref)
 	}
 }

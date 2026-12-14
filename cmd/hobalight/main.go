@@ -68,7 +68,7 @@ func splitCommandLine(args []string) (commandLine, error) {
 		switch name {
 		case "--config":
 			takesValue = true
-		case "--storage", "--trash-retention-days", "--retention-days", "--retention-sessions":
+		case "--trash-retention-days", "--retention-days", "--retention-sessions":
 			agentOption = false
 			takesValue = true
 		case "--exclude", "--comment", "-c", "--c":

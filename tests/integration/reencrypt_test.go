@@ -17,8 +17,8 @@ func TestReencryptMixedRepository(t *testing.T) {
 	plainSession := c.ids('S')[0]
 	old, err := objectcrypto.NewProfile("old fixture password")
 	must(t, err)
-	config := filepath.Join(c.root, "encrypted.conf")
-	yamlFile(t, config, Config{Storage: c.storage, Encryption: &old})
+	config := filepath.Join(c.storage, "encrypted.conf")
+	yamlFile(t, config, Config{Encryption: &old})
 	writeFile(t, filepath.Join(c.source, "encrypted"), []byte("old ciphertext"))
 	_, err = c.command(map[string]string{"HOBALIGHT_PASSWORD": "old fixture password"}, "--config", config, "backup", c.source)
 	must(t, err)

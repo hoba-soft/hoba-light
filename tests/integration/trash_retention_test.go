@@ -15,7 +15,7 @@ func TestGCTrashRetentionCLI(t *testing.T) {
 	target := filepath.Join(c.storage, "trash", name)
 	writeFile(t, target, []byte("unused"))
 	requireOutput(t, c.ok("gc"), "Trash: 0 expired objects deleted")
-	config := filepath.Join(c.root, "retention.conf")
+	config := filepath.Join(c.storage, "retention.conf")
 	writeFile(t, config, []byte("storage: "+filepath.ToSlash(c.storage)+"\nretention: {trash_days: 5}\n"))
 	requireOutput(t, c.ok("--config", config, "gc"), "Trash: 1 expired objects deleted")
 	if _, err := os.Stat(target); !os.IsNotExist(err) {

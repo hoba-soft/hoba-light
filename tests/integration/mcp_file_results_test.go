@@ -19,8 +19,8 @@ func TestMCPFileResultsOverStdio(t *testing.T) {
 	c.ok("backup", c.source)
 	sessionID := latestRef(c.refs()).Session
 
-	config := filepath.Join(c.root, "mcp-files.conf")
-	yamlFile(t, config, Config{Storage: c.storage})
+	config := filepath.Join(c.storage, "mcp-files.conf")
+	yamlFile(t, config, Config{})
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, testBinary, "--config", config, "mcp")

@@ -35,7 +35,7 @@ func TestBrowseInterruptCancelsSessionFetch(t *testing.T) {
 	defer close(release)
 
 	config := filepath.Join(t.TempDir(), "agent.yaml")
-	yamlFile(t, config, map[string]string{"storage": server.URL})
+	yamlFile(t, config, map[string]string{"server": server.URL})
 	ctx, stop := context.WithTimeout(context.Background(), 10*time.Second)
 	defer stop()
 	cmd := exec.CommandContext(ctx, standaloneAgentBinary, "--config", config, "browse")
