@@ -27,12 +27,12 @@ func TestBrowseFilterAndSourceTree(t *testing.T) {
 	old := latestRef(c.refs()).Session
 	writeFile(t, report, []byte("new report contents\n"))
 	writeFile(t, notes, []byte("standalone source\n"))
-	config := filepath.Join(c.root, "combined.yaml")
-	yamlFile(t, config, Config{Storage: c.storage, Directories: []Source{{Path: docs}, {Path: notes}}})
+	config := filepath.Join(c.storage, "combined.yaml")
+	yamlFile(t, config, Config{Directories: []Source{{Path: docs}, {Path: notes}}})
 	c.ok("--config", config, "backup", "--comment", strings.Repeat("long comment ", 30)+"Заметка")
 
 	// Browsing must display the saved inputs, not today's configuration.
-	yamlFile(t, config, Config{Storage: c.storage, Directories: []Source{{Path: filepath.Join(c.root, "unrelated-config")}}})
+	yamlFile(t, config, Config{Directories: []Source{{Path: filepath.Join(c.root, "unrelated-config")}}})
 	script := filepath.Join(c.root, "filter.expect")
 	writeFile(t, script, []byte(`
 set timeout 8
@@ -152,8 +152,8 @@ func TestBrowseLongSourceList(t *testing.T) {
 		writeFile(t, name, []byte("source"))
 		sources = append(sources, Source{Path: name})
 	}
-	config := filepath.Join(c.root, "sources.yaml")
-	yamlFile(t, config, Config{Storage: c.storage, Directories: sources})
+	config := filepath.Join(c.storage, "sources.yaml")
+	yamlFile(t, config, Config{Directories: sources})
 	c.ok("--config", config, "backup")
 	script := filepath.Join(c.root, "sources.expect")
 	writeFile(t, script, []byte(`

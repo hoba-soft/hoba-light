@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -23,12 +24,14 @@ type Client struct {
 	Context context.Context
 }
 
+var storageScheme = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9+.-]*:`)
+
 // StorageURL distinguishes network endpoints from local repository paths.
 // An explicit HTTP(S) scheme must be a valid URL, even if its slashes are missing.
 func StorageURL(address string) (*url.URL, error) {
-	scheme, _, hasColon := strings.Cut(address, ":")
-	if !strings.Contains(address, "://") &&
-		!(hasColon && (strings.EqualFold(scheme, "http") || strings.EqualFold(scheme, "https"))) {
+	// A drive prefix, including C:relative, is a path on Windows.
+	scheme := storageScheme.FindString(address)
+	if (scheme == "" && !strings.Contains(address, "://")) || (len(scheme) == 2 && !strings.HasPrefix(address[2:], "//")) {
 		return nil, nil
 	}
 	u, err := url.Parse(address)

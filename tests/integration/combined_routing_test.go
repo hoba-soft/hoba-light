@@ -10,15 +10,15 @@ import (
 
 func TestCombinedMaintenanceUsesResolvedStorage(t *testing.T) {
 	c := newCLI(t)
-	config := filepath.Join(c.root, "config", "agent.yaml")
-	yamlFile(t, config, Config{Storage: "./unused"})
+	config := filepath.Join(c.root, "config", "custom settings")
+	writeFile(t, config, []byte("storage: https://ignored.invalid\n"))
 	env := map[string]string{"HOBALIGHT_STORAGE": "storage"}
 	writeFile(t, filepath.Join(c.source, "file.txt"), []byte("belongs to the configured repository"))
 	if out, err := c.command(env, "--config", config, "backup", c.source); err != nil {
 		t.Fatalf("backup: %v\n%s", err, out)
 	}
 
-	selected := filepath.Join(filepath.Dir(config), "storage")
+	selected := filepath.Dir(config)
 	configured := *c
 	configured.storage = selected
 	refs := configured.refs()
@@ -31,41 +31,39 @@ func TestCombinedMaintenanceUsesResolvedStorage(t *testing.T) {
 	}{
 		{[]string{"storage-info"}, strconv.Quote(selected)},
 		{[]string{"verify", refs[0].Session}, refs[0].Session[:8]},
-		{[]string{"--storage", c.storage, "storage-info"}, strconv.Quote(c.storage)},
 	} {
 		out, err := c.command(env, append([]string{"--config", config}, check.args...)...)
 		if err != nil || !strings.Contains(out, check.want) {
 			t.Fatalf("%v: expected %q, got %v\n%s", check.args, check.want, err, out)
 		}
-		if len(check.args) == 3 && strings.Contains(out, strconv.Quote(selected)) {
-			t.Fatalf("explicit --storage ignored:\n%s", out)
-		}
+
 	}
 }
 
 func TestMalformedNetworkStorageDoesNotCreateLocalRepository(t *testing.T) {
 	c := newCLI(t)
 	configDir := filepath.Join(c.root, "config")
-	config := filepath.Join(configDir, "agent.yaml")
+	config := filepath.Join(configDir, "hobalight.conf")
 	yamlFile(t, config, Config{})
 	writeFile(t, filepath.Join(c.source, "file.txt"), []byte("input"))
 
-	for _, endpoint := range []string{"https:/example.invalid/repo", "HTTP:example.invalid/repo", "ftp://example.invalid/repo", "https://example.invalid/repo?", "http://:8080"} {
-		out, err := c.command(map[string]string{"HOBALIGHT_STORAGE": endpoint}, "--config", config, "backup", c.source)
+	for _, endpoint := range []string{"./local", "https:/example.invalid/repo", "HTTP:example.invalid/repo", "ftp://example.invalid/repo", "https://example.invalid/repo?", "http://:8080"} {
+		yamlFile(t, config, Config{Server: endpoint})
+		out, err := c.command(nil, "--config", config, "backup", c.source)
 		if err == nil || !strings.Contains(out, "invalid storage URL") {
 			t.Fatalf("%q: expected invalid storage URL, got %v\n%s", endpoint, err, out)
 		}
 	}
 	files, err := os.ReadDir(configDir)
 	must(t, err)
-	if len(files) != 1 || files[0].Name() != "agent.yaml" {
+	if len(files) != 1 || files[0].Name() != "hobalight.conf" {
 		t.Fatalf("bad storage URL created files: %v", files)
 	}
 }
 
 func TestCombinedGlobalFlagsBeforeMaintenance(t *testing.T) {
 	c := newCLI(t)
-	missing := filepath.Join(c.root, "missing.yaml")
+	missing := filepath.Join(c.storage, "missing.yaml")
 	for _, option := range []string{"--version", "--version=true"} {
 		if out := c.ok("--config", missing, option, "storage-info"); !strings.HasPrefix(out, "hobalight ") {
 			t.Fatalf("%s used the wrong executable: %s", option, out)
@@ -76,12 +74,12 @@ func TestCombinedGlobalFlagsBeforeMaintenance(t *testing.T) {
 			t.Fatalf("%s used the wrong help: %s", option, out)
 		}
 	}
-	maintenanceFlags := []string{"--storage", c.storage, "--retention-days=30", "--retention-sessions", "2", "--trash-retention-days", "5"}
+	maintenanceFlags := []string{"--retention-days=30", "--retention-sessions", "2", "--trash-retention-days", "5"}
 	if out := c.ok(append(maintenanceFlags, "--config", missing, "--version=true", "storage-info")...); !strings.HasPrefix(out, "hobalight ") {
 		t.Fatalf("maintenance flags changed combined version: %s", out)
 	}
 	out := c.ok(append([]string{"--help=true", "--config", missing}, maintenanceFlags...)...)
-	for _, flag := range []string{"--storage", "--retention-days", "--retention-sessions", "--trash-retention-days"} {
+	for _, flag := range []string{"--retention-days", "--retention-sessions", "--trash-retention-days"} {
 		if !strings.Contains(out, flag) {
 			t.Errorf("combined help is missing %s:\n%s", flag, out)
 		}
@@ -89,7 +87,7 @@ func TestCombinedGlobalFlagsBeforeMaintenance(t *testing.T) {
 	if !strings.Contains(out, "serve") {
 		t.Fatalf("combined help omitted serve:\n%s", out)
 	}
-	c.fails("invalid boolean value", "--storage", c.storage, "--version=invalid", "storage-info")
+	c.fails("invalid boolean value", "--version=invalid", "storage-info")
 	c.fails("invalid boolean value", "--retention-days", "30", "--help=invalid", "storage-info")
 	if out := c.ok("--version=true", "--version=false", "--help=false", "--", "storage-info"); !strings.Contains(out, strconv.Quote(c.storage)) {
 		t.Fatalf("false flags or terminator bypassed storage-info: %s", out)
@@ -105,22 +103,13 @@ func TestCombinedGlobalFlagsBeforeMaintenance(t *testing.T) {
 
 func TestMaintenanceKeepsGlobalFlagOperands(t *testing.T) {
 	c := newCLI(t)
-	config := filepath.Join(c.root, "agent.yaml")
-	yamlFile(t, config, Config{Storage: c.storage})
-	for _, operand := range []string{"--config", "--config=missing.yaml", "--version", "--help", "--"} {
-		want := c.ok("--storage="+operand, "--config="+config, "storage-info")
-		out := c.ok("--storage", operand, "--config="+config, "storage-info")
-		suffix := strconv.Quote(string(filepath.Separator) + operand)[1:]
-		if out != want || !strings.Contains(out, suffix+"\n") {
-			t.Fatalf("--storage operand %q did not resolve to the same path in both forms:\n%s", operand, out)
-		}
-	}
+	c.fails("flag provided but not defined", "--storage", c.storage, "storage-info")
 	c.fails("invalid value", "--retention-days", "--config", "storage-info")
 }
 
 func TestMaintenanceHelpDoesNotRequireARepository(t *testing.T) {
 	c := newCLI(t)
-	missingConfig := filepath.Join(c.root, "missing.yaml")
+	missingConfig := filepath.Join(c.storage, "missing.yaml")
 	missingStorage := filepath.Join(c.root, "missing-storage")
 	commands := []struct {
 		name  string
@@ -140,7 +129,7 @@ func TestMaintenanceHelpDoesNotRequireARepository(t *testing.T) {
 		t.Run(command.name, func(t *testing.T) {
 			combined := *c
 			combined.t = t
-			out := combined.ok("--config", missingConfig, "--storage", missingStorage, command.name, "--help")
+			out := combined.ok("--config", missingConfig, command.name, "--help")
 			requireOutput(t, out, "Usage: hobalight [storage options] "+command.name)
 			for _, fragment := range command.usage {
 				requireOutput(t, out, fragment)
@@ -151,7 +140,7 @@ func TestMaintenanceHelpDoesNotRequireARepository(t *testing.T) {
 			if name == "storage-info" {
 				name = "info"
 			}
-			out = standalone.ok("--storage", missingStorage, name, "--help")
+			out = standalone.ok(name, "--help")
 			requireOutput(t, out, "Usage: hobalight-storage [storage options] "+name)
 			for _, fragment := range command.usage {
 				requireOutput(t, out, fragment)

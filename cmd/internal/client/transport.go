@@ -9,18 +9,12 @@ import (
 	"github.com/hoba-soft/hoba-light/internal/storage"
 )
 
-func SelectTransport(endpoint string) (agent.Transport, error) {
-	address, err := objectapi.StorageURL(endpoint)
-	if err != nil {
-		return agent.Transport{}, err
+func SelectTransport(c agent.Config) agent.Transport {
+	if c.Server != "" {
+		return agent.HTTPTransport()
 	}
-	if address != nil {
-		return agent.HTTPTransport(endpoint)
-	}
-	return agent.Transport{Name: "pipe", Connect: connectEmbedded}, nil
-}
-
-func connectEmbedded(ctx context.Context, endpoint string) (*objectapi.Client, string, func() error, error) {
-	client, closeStorage, err := storage.OpenEmbedded(ctx, endpoint)
-	return client, endpoint, closeStorage, err
+	return agent.Transport{Name: "pipe", Connect: func(ctx context.Context, root string) (*objectapi.Client, string, func() error, error) {
+		client, closeStorage, err := storage.OpenEmbedded(ctx, c.Path)
+		return client, root, closeStorage, err
+	}}
 }

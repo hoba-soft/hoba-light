@@ -119,8 +119,8 @@ func TestIntegrationEmptyAndFailedSources(t *testing.T) {
 	dest := filepath.Join(c.root, "empty restore")
 	c.ok("restore-to", id[:8], ".", dest)
 	assertTree(t, dest, map[string][]byte{})
-	yamlFile(t, filepath.Join(c.root, "hobalight.conf"), Config{Directories: []Source{{Path: filepath.Join(c.root, "missing")}, {Path: c.source}}})
-	c.fails("missing", "--config", filepath.Join(c.root, "hobalight.conf"), "backup")
+	yamlFile(t, filepath.Join(c.storage, "hobalight.conf"), Config{Directories: []Source{{Path: filepath.Join(c.root, "missing")}, {Path: c.source}}})
+	c.fails("missing", "--config", filepath.Join(c.storage, "hobalight.conf"), "backup")
 	refs := c.refs()
 	if len(refs) != 2 {
 		t.Fatal("backup did not continue after failed source")

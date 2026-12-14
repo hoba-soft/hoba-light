@@ -15,9 +15,9 @@ Use `hl list` to find a session ID and `hl restore-to <session-id> . /path/to/re
 
 ## Local and remote backups
 
-The combined `hl` executable handles backups, restores and storage maintenance. With a local path in `storage`, it runs storage and the filesystem plugin in the same process. With an HTTP(S) URL, it sends backups to that storage endpoint.
+The combined `hl` executable handles backups, restores and storage maintenance. By default, backups live in the directory containing `hobalight.conf`. Use `hl --config /path/to/hobalight.conf` to select another repository.
 
-To serve a local repository, run `hl serve` and set `storage` on the client to the server URL. The storage listener binds to loopback. Set up an authenticated TLS proxy for access from other machines.
+To serve a local repository, run `hl serve` and set `server` on the client to the HTTP(S) URL. The storage listener binds to loopback. Set up an authenticated TLS proxy for access from other machines.
 
 Filesystem discovery and backup run concurrently. The `workers` setting limits parallel file processing.
 

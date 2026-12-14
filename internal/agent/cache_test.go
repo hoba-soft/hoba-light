@@ -15,19 +15,13 @@ func TestRefreshOwnsOnlyAgentCache(t *testing.T) {
 	before := readFile(t, s.object(sid))
 	for _, kind := range []string{"missing", "corrupt", "outdated"} {
 		t.Run(kind, func(t *testing.T) {
-			name := filepath.Join(s.cacheDir, sid+".yaml")
 			switch kind {
 			case "missing":
 				must(t, os.RemoveAll(s.cacheDir))
 			case "corrupt":
-				writeFile(t, name, []byte("[broken"))
+				cacheExec(t, s, "UPDATE sessions SET header='broken'")
 			case "outdated":
-				ref, err := s.buildReference(sid)
-				must(t, err)
-				(*ref.Files)[0].Size = 99
-				data, err := encode(ref)
-				must(t, err)
-				writeFile(t, name, data)
+				cacheExec(t, s, "UPDATE objects SET size=99")
 			}
 			var out bytes.Buffer
 			must(t, s.refresh(&out))
@@ -63,7 +57,7 @@ func TestRefreshPrunesOnlyDeletedSessionCaches(t *testing.T) {
 		t.Fatal("cached deleted session listed")
 	}
 	must(t, s.refresh(io.Discard))
-	if _, err := os.Stat(filepath.Join(s.cacheDir, sid+".yaml")); !os.IsNotExist(err) {
+	if _, ok := s.cachedReference(sid); ok {
 		t.Fatal("stale cache retained")
 	}
 	if string(readFile(t, other)) != "keep" {
@@ -72,31 +66,35 @@ func TestRefreshPrunesOnlyDeletedSessionCaches(t *testing.T) {
 }
 func TestRefreshContinuesAndPreservesNewerCache(t *testing.T) {
 	s, sid, _, _ := verifyFixture(t)
-	ref, err := s.buildReference(sid)
-	must(t, err)
-	ref.Format = referenceFormat + 1
-	data, err := encode(ref)
-	must(t, err)
-	name := filepath.Join(s.cacheDir, sid+".yaml")
-	writeFile(t, name, data)
-	if err = s.refresh(io.Discard); err == nil {
-		t.Fatal("newer cache format overwritten")
+	cacheExec(t, s, "PRAGMA user_version=99")
+	name := filepath.Join(s.cacheDir, "index.sqlite")
+	before := readFile(t, name)
+	if err := s.refresh(io.Discard); err == nil {
+		t.Fatal("newer cache overwritten", sid)
 	}
-	if !bytes.Equal(data, readFile(t, name)) {
+	if !bytes.Equal(before, readFile(t, name)) {
 		t.Fatal("newer cache changed")
 	}
 }
-func TestCacheIsPartitionedByEndpoint(t *testing.T) {
-	config := filepath.Join(t.TempDir(), "config")
-	if cacheDirectory(config, "https://example.test/one") == cacheDirectory(config, "https://example.test/two") {
-		t.Fatal("endpoint caches overlap")
+func cacheExec(t *testing.T, s *Agent, q string, args ...any) {
+	t.Helper()
+	db, err := s.openIndex()
+	must(t, err)
+	defer db.Close()
+	_, err = db.Exec(q, args...)
+	must(t, err)
+}
+func TestCacheBesideConfig(t *testing.T) {
+	root := t.TempDir()
+	if cacheDirectory(filepath.Join(root, "custom.conf")) != filepath.Join(root, "sessions") {
+		t.Fatal("wrong cache directory")
 	}
 }
 
 func TestBackupExcludesAgentState(t *testing.T) {
 	source := t.TempDir()
 	s := newStore(t, filepath.Join(t.TempDir(), "store"))
-	s.cacheDir = cacheDirectory(filepath.Join(source, "config"), s.localRoot)
+	s.cacheDir = cacheDirectory(filepath.Join(source, "config"))
 	s.logRoot = filepath.Join(source, "logs")
 	writeFile(t, filepath.Join(s.cacheDir, "cache.yaml"), []byte("cache"))
 	writeFile(t, filepath.Join(s.logRoot, "active.log"), []byte("log"))
@@ -126,8 +124,7 @@ func (p publishAfterSessionInventory) RoundTrip(req *http.Request) (*http.Respon
 func TestRefreshPreservesCachePublishedAfterStorageInventory(t *testing.T) {
 	s, initialID, _, _ := verifyFixture(t)
 	stale := strings.Repeat("0", 64) + "S"
-	stalePath := filepath.Join(s.cacheDir, stale+".yaml")
-	writeFile(t, stalePath, []byte("obsolete cache entry"))
+	cacheExec(t, s, "INSERT INTO sessions(hash,header) SELECT ?,header FROM sessions LIMIT 1", stale)
 	var session Session
 	must(t, s.read(initialID, 'S', &session))
 	session.Comment = "Another backup published during refresh"
@@ -142,7 +139,7 @@ func TestRefreshPreservesCachePublishedAfterStorageInventory(t *testing.T) {
 		}
 		published = true
 		must(t, s.put(newID, data))
-		s.cacheSession(newID)
+		s.cacheSession(newID, session)
 		if _, ok := s.cachedReference(newID); !ok {
 			t.Fatal("fixture could not publish the new cache")
 		}
@@ -156,7 +153,48 @@ func TestRefreshPreservesCachePublishedAfterStorageInventory(t *testing.T) {
 	if _, ok := s.cachedReference(newID); !ok {
 		t.Fatal("refresh removed a newly published reference")
 	}
-	if _, err := os.Stat(stalePath); !os.IsNotExist(err) {
+	if _, _, ok := s.browseSessionHeader(stale); ok {
 		t.Fatal("refresh missed the already stale reference")
+	}
+}
+
+func TestSharedIndexAndObjectReads(t *testing.T) {
+	s := newStore(t, t.TempDir())
+	source := t.TempDir()
+	writeFile(t, filepath.Join(source, "dir", "file"), []byte("content"))
+	first, err := s.backup(source)
+	must(t, err)
+	second, err := s.backup(source)
+	must(t, err)
+	if first == second {
+		t.Fatal("expected distinct snapshots")
+	}
+	db, err := s.openIndex()
+	must(t, err)
+	for table, want := range map[string]int{"objects": 1, "paths": 2, "sessions": 2, "entries": 4} {
+		var n int
+		must(t, db.QueryRow("SELECT count(*) FROM "+table).Scan(&n))
+		if n != want {
+			t.Fatalf("%s: got %d want %d", table, n, want)
+		}
+	}
+	var hash string
+	must(t, db.QueryRow("SELECT hash FROM objects").Scan(&hash))
+	must(t, db.Close())
+	must(t, s.pruneIndex([]string{first}))
+	if _, ok := s.cachedReference(second); !ok {
+		t.Fatal("lost shared entries")
+	}
+	must(t, os.RemoveAll(s.cacheDir))
+	var f File
+	must(t, s.read(hash, 'F', &f))
+	s.flushFiles()
+	db, err = s.openIndex()
+	must(t, err)
+	defer db.Close()
+	var original string
+	must(t, db.QueryRow("SELECT original FROM objects WHERE hash=?", hash).Scan(&original))
+	if original != f.Path {
+		t.Fatal(original)
 	}
 }

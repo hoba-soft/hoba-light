@@ -21,7 +21,6 @@ func Run(args []string) error { return RunAs(args, "hobalight-storage") }
 func RunAs(args []string, name string) error {
 	flags := flag.NewFlagSet(name, flag.ContinueOnError)
 	configPath := flags.String("config", os.Getenv("HOBALIGHT_CONFIG"), "Shared hobalight.conf path")
-	path := flags.String("storage", "", "Local repository path (HOBALIGHT_STORAGE)")
 	trashDays := flags.Int("trash-retention-days", defaultTrashRetentionDays, "Days to keep objects in trash")
 	days := flags.Int("retention-days", 0, "Days of session history to keep")
 	sessions := flags.Int("retention-sessions", 0, "Newest sessions to keep per status")
@@ -29,7 +28,7 @@ func RunAs(args []string, name string) error {
 	help := flags.Bool("help", false, "Show help")
 	version := flags.Bool("version", false, "Show version")
 	flags.Usage = func() {
-		fmt.Fprintln(flags.Output(), "Usage:", name, "[--config file] [--storage path] [--trash-retention-days n] [--retention-days n] [--retention-sessions n] <serve|info|delete|verify|gc|reencrypt>\nserve [--listen 127.0.0.1:port]")
+		fmt.Fprintln(flags.Output(), "Usage:", name, "[--config file] [--trash-retention-days n] [--retention-days n] [--retention-sessions n] <serve|info|delete|verify|gc|reencrypt>\nserve [--listen 127.0.0.1:port]")
 	}
 	if err := flags.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -73,23 +72,13 @@ func RunAs(args []string, name string) error {
 	if err != nil {
 		return err
 	}
-	if !explicit["storage"] {
-		*path = c.Storage
-	}
 	if !explicit["trash-retention-days"] {
-		*trashDays = c.TrashRetentionDays
+		*trashDays = c.Retention.TrashDays
 	}
 
-	endpoint, endpointErr := objectapi.StorageURL(*path)
-	if *path == "" || endpoint != nil || endpointErr != nil {
-		return errors.New("storage requires a local repository path in hobalight.conf, --storage or HOBALIGHT_STORAGE")
-	}
-	root, err := filepath.Abs(*path)
-	if err != nil {
-		return err
-	}
+	root := filepath.Dir(c.Path)
 	if *trashDays < 1 || *trashDays > 365000 {
-		return errors.New("trash_retention_days must be between 1 and 365000")
+		return errors.New("retention.trash_days must be between 1 and 365000")
 	}
 	retention := c.Retention
 	if explicit["retention-days"] {
@@ -101,7 +90,8 @@ func RunAs(args []string, name string) error {
 	if err := retention.Validate(); err != nil {
 		return err
 	}
-	c.Storage, c.TrashRetentionDays, c.Retention = root, *trashDays, retention
+	retention.TrashDays = *trashDays
+	c.Retention = retention
 	if args[0] == "info" {
 		if len(args) != 1 {
 			return errors.New("usage: info")
@@ -110,9 +100,9 @@ func RunAs(args []string, name string) error {
 	}
 	var s *Storage
 	if args[0] == "serve" {
-		s, err = openStore(root)
+		s, err = openConfiguredStore(root, filepath.Base(c.Path))
 	} else {
-		s, err = readStore(root)
+		s, err = readConfiguredStore(root, filepath.Base(c.Path))
 	}
 	if err != nil {
 		return err
@@ -138,7 +128,6 @@ func RunAs(args []string, name string) error {
 	}
 	s.crypto.SetPrompt(cfg.ReadObjectPassword)
 	s.retention = retention
-	s.trashRetentionDays = *trashDays
 	s.progress = progressPrinter(os.Stderr)
 	switch args[0] {
 	case "serve":
@@ -172,7 +161,7 @@ func RunAs(args []string, name string) error {
 
 const CombinedHelp = `Storage commands: storage-info, delete, verify, gc, reencrypt, serve
 Storage options (before the command):
-  --storage path           Local repository path (overrides hobalight.conf)
+
   --trash-retention-days n Days to keep objects in trash
   --retention-days n      Days of session history to keep (0 disables)
   --retention-sessions n  Keep this many newest sessions per status (0 disables)`

@@ -20,7 +20,7 @@ func TestStorageSIGTERMReleasesWriterGuard(t *testing.T) {
 	c := newCLI(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	command := exec.CommandContext(ctx, storageBinary, "--storage", c.storage, "serve")
+	command := exec.CommandContext(ctx, storageBinary, "--config", filepath.Join(c.storage, "hobalight.conf"), "serve")
 	command.Dir = c.root
 	for _, env := range os.Environ() {
 		if !strings.HasPrefix(strings.ToUpper(env), "HOBALIGHT_") {

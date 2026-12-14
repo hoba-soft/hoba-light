@@ -50,13 +50,13 @@ Output goes to `dist/`. Use `--archive-only` to build archives for other systems
 Linux installers need nFPM 2.47.0. macOS installers need `pkgbuild` and
 `productbuild` on macOS. Windows MSI builds need .NET and WiX 5.0.2 on Windows.
 
-Develop Hoba Light in this repository. Pushes to `next` and pull
-requests targeting `main` run the full checks on six platforms. Each job tests
+Develop Hoba Light in this repository. Pushes to `next` run the full checks on
+five platforms. Keep `next` up to date with `main` before merging. Opening a
+PR does not start a second run. Each job tests
 the code, builds packages and verifies installation, upgrade and removal.
 To publish, run the workflow manually on `main` with `publish` enabled.
-Publication waits for all six jobs to pass. A retry can update a draft.
+Publication waits for all five package jobs to pass. A retry can update a draft.
 
-Main builds use `1.<first-parent commit count>.0`. Branch and pull request
-builds use `1.0.0`. Binaries also show the source commit. MSI limits are 255, 255, 65535.
+Main builds use `1.<first-parent commit count>.0`. Development builds use `1.0.0`. Binaries also show the source commit. MSI limits are 255, 255, 65535.
 Keep package name `hoba-light`, macOS ID `com.hoba-soft.hobalight` and the Windows
 UpgradeCode unchanged so updates replace the installed version.

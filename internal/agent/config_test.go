@@ -33,7 +33,7 @@ func TestConfigDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.Storage != want || len(c.Directories) != 1 || c.Directories[0].Path != filepath.Dir(config) {
+	if c.Endpoint() != want || len(c.Directories) != 1 || c.Directories[0].Path != filepath.Dir(config) {
 		t.Fatalf("unexpected defaults: %+v", c)
 	}
 }
@@ -49,14 +49,14 @@ func TestConfiguredPathBases(t *testing.T) {
 	}
 	c, err := loadConfigAt(config, binaryDirectory)
 	must(t, err)
-	if c.Storage != filepath.Join(filepath.Dir(config), "../store") || c.Directories[0].Path != filepath.Join(filepath.Dir(config), "documents") || c.Directories[1].Path != filepath.Join(filepath.Dir(config), "../pictures") {
+	if c.Endpoint() != filepath.Dir(config) || c.Directories[0].Path != filepath.Join(filepath.Dir(config), "documents") || c.Directories[1].Path != filepath.Join(filepath.Dir(config), "../pictures") {
 		t.Fatalf("%+v", c)
 	}
 	t.Setenv("HOBALIGHT_STORAGE", "environment-store")
 	t.Setenv("HOBALIGHT_DIRECTORIES", "[environment-source]")
 	c, err = loadConfigAt(config, binaryDirectory)
 	must(t, err)
-	if c.Storage != filepath.Join(filepath.Dir(config), "environment-store") || c.Directories[0].Path != filepath.Join(filepath.Dir(config), "environment-source") {
+	if c.Endpoint() != filepath.Dir(config) || c.Directories[0].Path != filepath.Join(filepath.Dir(config), "environment-source") {
 		t.Fatalf("%+v", c)
 	}
 }
@@ -108,35 +108,22 @@ func TestStorageRelativeToSelectedConfig(t *testing.T) {
 		writeFile(t, config, []byte(content))
 		c, err := loadConfigAt(config, binaryDirectory)
 		must(t, err)
-		if c.Storage != filepath.Join(root, "settings") {
-			t.Fatalf("storage for %q: %s", content, c.Storage)
+		if c.Endpoint() != filepath.Join(root, "settings") {
+			t.Fatalf("storage for %q: %s", content, c.Endpoint())
 		}
-	}
-	t.Setenv("HOBALIGHT_STORAGE", "../backups")
-	c, err := loadConfigAt(config, binaryDirectory)
-	must(t, err)
-	if c.Storage != filepath.Join(root, "backups") {
-		t.Fatal(c.Storage)
-	}
-	absolute := t.TempDir()
-	t.Setenv("HOBALIGHT_STORAGE", absolute)
-	c, err = loadConfigAt(config, binaryDirectory)
-	must(t, err)
-	if c.Storage != absolute {
-		t.Fatal(c.Storage)
 	}
 }
 
 func TestStorageURLPreservesAddressAndSourcePaths(t *testing.T) {
 	for _, address := range []string{"http://localhost:12345", "https://example.test/backups"} {
 		t.Run(address, func(t *testing.T) {
-			t.Setenv("HOBALIGHT_STORAGE", address)
+
 			t.Setenv("HOBALIGHT_DIRECTORIES", "[documents]")
 			name := filepath.Join(t.TempDir(), "config.yaml")
-			writeFile(t, name, nil)
+			writeFile(t, name, []byte("server: "+address))
 			config, err := loadConfigAt(name, t.TempDir())
 			must(t, err)
-			if config.Storage != address || config.Directories[0].Path != filepath.Join(filepath.Dir(name), "documents") {
+			if config.Endpoint() != address || config.Directories[0].Path != filepath.Join(filepath.Dir(name), "documents") {
 				t.Fatalf("%+v", config)
 			}
 		})

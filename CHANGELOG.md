@@ -1,5 +1,31 @@
 # Hoba Light changelog
 
+## 1.9.0 (2026-12-14)
+
+- Browse sessions by local year, month, day and time. Open a date directly
+  with `hl browse 2026/12/14` or append `/HH:MM:SS` to open a session.
+- Set `retention.trash_days` alongside `days` and `sessions`. The default
+  stays at 30 days. The old `trash_retention_days` setting still works.
+- **Before upgrading**, move your config into the local repository and
+  check relative source paths. For remote backups, set `server` to the
+  HTTP(S) URL. Without it, clients use the configuration directory.
+  The old `storage` field and `HOBALIGHT_STORAGE` are ignored. Replace
+  `--storage` with `--config /path/to/hobalight.conf` and remove
+  `transport` and `storage_binary`.
+- Browse directories using one SQLite index for all sessions at
+  `sessions/index.sqlite` beside the config. Backups and reads populate
+  the index. Even for encrypted backups, paths and session metadata
+  are visible locally. The index contains no file contents or passwords.
+- New stores use the object layout without a format setting or a separate
+  config. Upgrade all clients before removing old store markers. Version
+  1.8 needs `store_format: 1` and earlier versions need `store.yaml`.
+- GitHub Releases now show the changes for that version from this file.
+- macOS packages and portable archives now target Apple Silicon only. Intel
+  Mac users can still download version 1.8.0. Linux and Windows continue
+  to support amd64 and arm64.
+- CI tests pushes to `next` once across five platforms. Pull requests use
+  those results without running a second build of the proposed merge.
+
 ## 1.8.0 (2026-12-14)
 
 ### Upgrading

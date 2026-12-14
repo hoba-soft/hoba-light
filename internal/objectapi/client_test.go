@@ -25,9 +25,14 @@ func TestURLValidation(t *testing.T) {
 	}
 }
 func TestStorageURLKeepsLocalPaths(t *testing.T) {
-	for _, path := range []string{"./storage", "/var/lib/storage", `C:\backups`, "C:/backups"} {
+	for _, path := range []string{"./storage", "/var/lib/storage", `C:\backups`, "C:/backups", "C:relative", "./path:with-colon", `\\fileserver\share`} {
 		if u, err := StorageURL(path); u != nil || err != nil {
 			t.Fatalf("local path %q became a URL: %v, %v", path, u, err)
+		}
+	}
+	for _, address := range []string{"ftp:archive", "file:/tmp/store", "s3://bucket", "https:localhost"} {
+		if _, err := StorageURL(address); err == nil {
+			t.Fatalf("treated %q as local", address)
 		}
 	}
 	u, err := StorageURL("HtTpS://example.test/storage")

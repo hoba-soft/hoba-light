@@ -3,8 +3,7 @@ package integration
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
+
 	"errors"
 	"fmt"
 	"io/fs"
@@ -138,7 +137,7 @@ func yamlFile(t *testing.T, p string, v any) {
 func newCLI(t *testing.T) *cliTest {
 	t.Helper()
 	root := t.TempDir()
-	c := &cliTest{t: t, root: root, storage: filepath.Join(root, "storage"), source: filepath.Join(root, "source")}
+	c := &cliTest{t: t, root: root, storage: filepath.Join(root, "home", ".hobalight"), source: filepath.Join(root, "source")}
 	makeDir(t, c.source)
 	c.ok("list")
 	return c
@@ -181,7 +180,7 @@ func (c *cliTest) commandInput(env map[string]string, input string, args ...stri
 			cmd.Env = append(cmd.Env, entry)
 		}
 	}
-	cmd.Env = append(cmd.Env, "TZ=UTC", "HOBALIGHT_STORAGE="+c.storage, "HOME="+filepath.Join(c.root, "home"), "USERPROFILE="+filepath.Join(c.root, "home"))
+	cmd.Env = append(cmd.Env, "TZ=UTC", "HOME="+filepath.Join(c.root, "home"), "USERPROFILE="+filepath.Join(c.root, "home"))
 	for k, v := range env {
 		cmd.Env = append(cmd.Env, k+"="+v)
 	}
@@ -228,11 +227,6 @@ func (c *cliTest) refs() []Reference {
 	must(c.t, err)
 	for _, name := range objects {
 		id := filepath.Base(name)
-		var cached Reference
-		if data, err := os.ReadFile(filepath.Join(c.cacheDir(), id+".yaml")); err == nil && yaml.Unmarshal(data, &cached) == nil && cached.Session == id {
-			refs = append(refs, cached)
-			continue
-		}
 		session := c.session(id)
 		var listing []hobalight.ReferenceFile
 		for _, fid := range session.Files {
@@ -332,6 +326,6 @@ func cliLocalSessionStart(t *testing.T, value string) string {
 }
 
 func (c *cliTest) cacheDir() string {
-	sum := sha256.Sum256([]byte(c.storage))
-	return filepath.Join(c.root, "home", ".hobalight", "sessions", hex.EncodeToString(sum[:]))
+
+	return filepath.Join(c.storage, "sessions")
 }

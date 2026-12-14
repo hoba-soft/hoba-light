@@ -60,7 +60,7 @@ func TestLoadSingleYAMLDocumentPreservesEmptyAndNullValues(t *testing.T) {
 	}
 	for _, contents := range []string{"", "# comment only\n", "null\n"} {
 		c := load(contents)
-		if c.Workers != DefaultWorkers || c.TrashRetentionDays != DefaultTrashRetentionDays || c.Chunking.Mode != "whole" || c.Storage != dir {
+		if c.Workers != DefaultWorkers || c.Retention.TrashDays != DefaultTrashRetentionDays || c.Chunking.Mode != "whole" || c.Endpoint() != dir {
 			t.Fatalf("defaults changed for %q: %+v", contents, c)
 		}
 	}
@@ -71,7 +71,7 @@ func TestLoadSingleYAMLDocumentPreservesEmptyAndNullValues(t *testing.T) {
 	t.Setenv("HOBALIGHT_RETENTION", "null")
 	t.Setenv("HOBALIGHT_CHUNKING", "null")
 	c := load(configured)
-	if len(c.Directories) != 1 || c.Directories[0].Path != filepath.Join(dir, "first") || len(c.Exclude) != 1 || c.Exclude[0] != "*.bak" || c.Retention != (model.Retention{}) || c.Chunking.Mode != "whole" {
+	if len(c.Directories) != 1 || c.Directories[0].Path != filepath.Join(dir, "first") || len(c.Exclude) != 1 || c.Exclude[0] != "*.bak" || c.Retention != (model.Retention{TrashDays: DefaultTrashRetentionDays}) || c.Chunking.Mode != "whole" {
 		t.Fatalf("empty and null overrides changed: %+v", c)
 	}
 
@@ -80,5 +80,50 @@ func TestLoadSingleYAMLDocumentPreservesEmptyAndNullValues(t *testing.T) {
 	c = load(configured)
 	if len(c.Directories) != 0 || len(c.Exclude) != 0 {
 		t.Fatalf("null list overrides should clear the lists: %+v", c)
+	}
+}
+
+func TestTrashRetentionSettings(t *testing.T) {
+	dir := t.TempDir()
+	name := filepath.Join(dir, "hobalight.conf")
+	for _, tt := range []struct {
+		settings string
+		want     int
+	}{
+		{"retention: {days: 7}", 30},
+		{"retention: {trash_days: 17}", 17},
+		{"trash_retention_days: 12\nretention: {sessions: 2}", 12},
+		{"store_format: 1\nstorage: .", 30},
+		{"retention: {trash_days: 0}", 0},
+		{"retention: {trash_days: 365001}", 0},
+		{"retention: {trash_days: 4, trash_days: 5}", 0},
+		{"trash_retention_days: 3\nretention: {trash_days: 4}", 0},
+	} {
+		if err := os.WriteFile(name, []byte(tt.settings), 0600); err != nil {
+			t.Fatal(err)
+		}
+		c, err := LoadAt(name, dir)
+		if tt.want == 0 {
+			if err == nil {
+				t.Errorf("accepted %q", tt.settings)
+			}
+			continue
+		}
+		if err != nil || c.Retention.TrashDays != tt.want {
+			t.Errorf("%q: got %+v, %v", tt.settings, c.Retention, err)
+		}
+	}
+	if err := os.WriteFile(name, []byte("retention: {trash_days: 42}"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOBALIGHT_RETENTION", "{days: 8}")
+	c, err := LoadAt(name, dir)
+	if err != nil || c.Retention.TrashDays != 42 || c.Retention.Days != 8 {
+		t.Fatal(c.Retention, err)
+	}
+	t.Setenv("HOBALIGHT_RETENTION", "{trash_days: 7}")
+	c, err = LoadAt(name, dir)
+	if err != nil || c.Retention.TrashDays != 7 || c.Retention.Enabled() {
+		t.Fatal(c.Retention, err)
 	}
 }

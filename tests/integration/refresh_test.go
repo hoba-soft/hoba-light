@@ -34,7 +34,7 @@ func TestRefreshEmptyStorage(t *testing.T) {
 	c := newCLI(t)
 	must(t, os.RemoveAll(c.storage))
 	requireOutput(t, c.ok("refresh"), "0 refreshed, 0 unchanged, 0 failed")
-	if _, err := os.Stat(filepath.Join(c.storage, "sessions")); !os.IsNotExist(err) {
-		t.Fatal("storage created session cache")
+	if _, err := os.Stat(filepath.Join(c.cacheDir(), "index.sqlite")); err != nil {
+		t.Fatal(err)
 	}
 }

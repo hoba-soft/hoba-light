@@ -28,8 +28,8 @@ func TestBackupSummaryMultipleDirectoriesAndErrors(t *testing.T) {
 	c := newCLI(t)
 	other := filepath.Join(c.root, "other")
 	writeFile(t, filepath.Join(other, "file"), []byte("x"))
-	config := filepath.Join(c.root, "multi.conf")
-	yamlFile(t, config, Config{Storage: c.storage, Directories: []Source{{Path: c.source}, {Path: other}}})
+	config := filepath.Join(c.storage, "multi.conf")
+	yamlFile(t, config, Config{Directories: []Source{{Path: c.source}, {Path: other}}})
 	out := c.ok("--config", config, "backup")
 	requireOutput(t, out, "Files: 0 processed, 0 new, 0 errors", "Files: 1 processed, 1 new, 0 errors")
 	if strings.Count(out, "Backup finished:") != 2 {

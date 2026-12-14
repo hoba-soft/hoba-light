@@ -28,8 +28,8 @@ func TestBrowseFilenameSearch(t *testing.T) {
 	writeFile(t, report, []byte("changed saved report\n"))
 	c.ok("backup", c.source, "--comment", "changed-token")
 	newer := latestRef(c.refs()).Session
-	config := filepath.Join(c.root, "browse.yaml")
-	yamlFile(t, config, Config{Storage: c.storage})
+	config := filepath.Join(c.storage, "browse.yaml")
+	yamlFile(t, config, Config{})
 	script := filepath.Join(c.root, "search.expect")
 	writeFile(t, script, []byte(`
 set timeout 8

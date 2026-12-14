@@ -104,8 +104,8 @@ func TestIntegrationCorruptCachedMetadata(t *testing.T) {
 	writeFile(t, filepath.Join(c.source, "file"), []byte("original"))
 	c.ok("backup", c.source)
 	fid := c.ids('F')[0]
-	writeFile(t, c.object(fid), []byte("{}\n"))
 	refs := c.refs()
+	writeFile(t, c.object(fid), []byte("{}\n"))
 	c.fails("file metadata checksum mismatch", "restore-to", refs[0].Session[:8], ".", filepath.Join(c.root, "damaged"))
 	damaged := readFile(t, c.object(fid))
 	c.fails("session failed", "backup", c.source)
@@ -164,7 +164,7 @@ func TestIntegrationCompanionReuseWithoutPreviousSessions(t *testing.T) {
 	must(t, os.RemoveAll(c.cacheDir()))
 	makeDir(t, c.cacheDir())
 	// Corrupt session references must not affect direct companion lookup either.
-	badRef := filepath.Join(c.cacheDir(), "broken.yaml")
+	badRef := filepath.Join(c.cacheDir(), "index.sqlite")
 	writeFile(t, badRef, []byte("[invalid"))
 	writeFile(t, name, []byte("other"))
 	must(t, os.Chtimes(name, info.ModTime(), info.ModTime()))

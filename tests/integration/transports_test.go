@@ -32,7 +32,7 @@ func TestStandaloneStorageURL(t *testing.T) {
 	requireLoopback(t)
 	c := newCLI(t)
 	url := startTestStorage(t, c.storage)
-	env := map[string]string{"HOBALIGHT_STORAGE": strings.Replace(strings.TrimSpace(url), "http:", "HtTp:", 1)}
+	env := c.serverConfig(strings.Replace(strings.TrimSpace(url), "http:", "HtTp:", 1))
 	writeFile(t, filepath.Join(c.source, "file"), []byte("remote storage"))
 	for _, binary := range []string{testBinary, standaloneAgentBinary} {
 		c.binary = binary
@@ -102,7 +102,7 @@ func TestKnownFileRestoreDoesNotRequireSessionInventory(t *testing.T) {
 	t.Run("remote", func(t *testing.T) {
 		requireLoopback(t)
 		url := startTestStorage(t, c.storage)
-		check(t, map[string]string{"HOBALIGHT_STORAGE": url})
+		check(t, c.serverConfig(url))
 	})
 }
 
@@ -116,7 +116,7 @@ func TestCombinedServe(t *testing.T) {
 	c := newCLI(t)
 	writeFile(t, filepath.Join(c.source, "file"), []byte("served by combined binary"))
 	url := startStorageBinary(t, testBinary, c.storage)
-	out, err := c.command(map[string]string{"HOBALIGHT_STORAGE": url}, "backup", c.source)
+	out, err := c.command(c.serverConfig(url), "backup", c.source)
 	if err != nil || len(c.ids('S')) != 1 {
 		t.Fatalf("combined server: %v %s", err, out)
 	}
@@ -126,7 +126,7 @@ func startStorageBinary(t *testing.T, binary, path string) string {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	t.Cleanup(cancel)
-	cmd := exec.CommandContext(ctx, binary, "--storage", path, "serve")
+	cmd := exec.CommandContext(ctx, binary, "--config", filepath.Join(path, "hobalight.conf"), "serve")
 	for _, entry := range os.Environ() {
 		if !strings.HasPrefix(strings.ToUpper(entry), "HOBALIGHT_") {
 			cmd.Env = append(cmd.Env, entry)
@@ -141,4 +141,30 @@ func startStorageBinary(t *testing.T, binary, path string) string {
 	url, err := bufio.NewReader(stdout).ReadString('\n')
 	must(t, err)
 	return strings.TrimSpace(url)
+}
+
+func TestStorageEndpointSelectsTransport(t *testing.T) {
+	c := newCLI(t)
+	for _, binary := range []string{testBinary, standaloneAgentBinary} {
+		c.binary = binary
+		for endpoint, transport := range map[string]string{"": "pipe", "http://127.0.0.1:55000": "http", "https://example.test/backup": "http"} {
+			out, err := c.command(c.serverConfig(endpoint), "info")
+			must(t, err)
+			requireOutput(t, out, "transport: "+transport)
+		}
+	}
+	for _, binary := range []string{testBinary, storageBinary} {
+		c.binary = binary
+		out, err := c.command(c.serverConfig("https://example.test/backup"), "info")
+		must(t, err)
+		if binary == storageBinary {
+			requireOutput(t, out, filepath.Base("client.conf"))
+		}
+	}
+}
+
+func (c *cliTest) serverConfig(url string) map[string]string {
+	name := filepath.Join(c.root, "remote", "client.conf")
+	yamlFile(c.t, name, Config{Server: url})
+	return map[string]string{"HOBALIGHT_CONFIG": name}
 }

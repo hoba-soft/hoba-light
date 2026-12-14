@@ -28,8 +28,8 @@ func TestInterruptedCombinedBackupReleasesWriterGuard(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	config := filepath.Join(c.root, "agent.yaml")
-	yamlFile(t, config, Config{Storage: c.storage, Workers: 1})
+	config := filepath.Join(c.storage, "agent.yaml")
+	yamlFile(t, config, Config{Workers: 1})
 	cmd := exec.CommandContext(ctx, testBinary, "--config", config, c.source)
 	for _, entry := range os.Environ() {
 		if !strings.HasPrefix(strings.ToUpper(entry), "HOBALIGHT_") {

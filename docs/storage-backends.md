@@ -7,11 +7,12 @@ deletion, retention, GC and integrity checks. Their packages do not import
 one another. The installed `hl` command composes both. The portable archive
 also includes separate commands for testing the component boundaries.
 
-Both `hl` and `hobalight-agent` use the same local pipe or HTTP(S) transport.
-URL base paths are supported. A standalone server:
+Both `hl` and `hobalight-agent` use the configuration directory over
+an embedded pipe unless `server` specifies an HTTP(S) URL. The URL can
+include a base path. The HTTP server serves its local configuration directory.
 
 ```sh
-hl --storage /path/to/repository serve --listen 127.0.0.1:55000
+hl --config /path/to/repository/hobalight.conf serve --listen 127.0.0.1:55000
 ```
 
 The listener accepts only loopback addresses. TLS and external access require a
@@ -40,16 +41,15 @@ use this API. The agent uses the API for `browse` and its MCP tools.
 `verify --repair` only uses valid copies in storage trash, never source files.
 
 All entry points use `hobalight.conf`. Client logs live in `logs/` and
-session listings in `sessions/<endpoint-hash>/` beside the config. The
-endpoint hash keeps different repositories separate. Cache filenames use
-full session IDs. Listing always checks active IDs through the object API.
+one SQLite database in `sessions/index.sqlite` beside the config. Paths
+and object metadata are shared across sessions. Backups and object reads
+populate the index. Listing checks active IDs through the object API.
 Run `hl refresh` to rebuild the cache. Cache write failures do not fail a
 saved backup. Storage reads session objects directly, independently of the cache.
 
 ## Format
 
 ```text
-hobalight.conf                  store_format (legacy stores use store.yaml)
 objects/<first two hash chars>/<hash>B
 objects/<first two hash chars>/<hash>F
 objects/<first two hash chars>/<hash>S

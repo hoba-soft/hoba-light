@@ -16,7 +16,7 @@ import (
 )
 
 // Run executes the command-line interface using the supplied storage and file source connections.
-func Run(args []string, name string, selectTransport func(endpoint string) (Transport, error), source sourceplugin.Connect, extraHelp string) (result error) {
+func Run(args []string, name string, selectTransport func(Config) Transport, source sourceplugin.Connect, extraHelp string) (result error) {
 	// Go's flag parser accepts single-dash long names and implicit -h; reject
 	// those spellings while leaving option values and command operands intact.
 	for i := 0; i < len(args); i++ {
@@ -120,12 +120,9 @@ func Run(args []string, name string, selectTransport func(endpoint string) (Tran
 	if err != nil {
 		return err
 	}
-	transport, endpointErr := selectTransport(c.Storage)
+	transport := selectTransport(c)
 	transport.Source = source
 	transport.Client = name
-	if endpointErr != nil && args[0] != "info" {
-		return endpointErr
-	}
 	if *askPassword {
 		password, e := cfg.ReadPassword()
 		if e != nil {
@@ -144,11 +141,7 @@ func Run(args []string, name string, selectTransport func(endpoint string) (Tran
 		if len(args) != 1 {
 			return errors.New("usage: info")
 		}
-		transportName := transport.Name
-		if endpointErr != nil {
-			transportName = "unavailable (" + endpointErr.Error() + ")"
-		}
-		return printInfo(c, name, transportName, os.Stdout)
+		return printInfo(c, name, transport.Name, os.Stdout)
 	}
 
 	if args[0] == "mcp" {
@@ -174,10 +167,14 @@ func Run(args []string, name string, selectTransport func(endpoint string) (Tran
 		}
 	}
 	if args[0] == "browse" {
-		if len(args) != 1 {
-			return errors.New("usage: browse [--date YYYY-MM-DD]")
+		if len(args) > 2 || len(args) == 2 && (date != "" || args[1] == "") {
+			return errors.New(browseUsage)
 		}
-		return runBrowse(c, date, transport)
+		start := ""
+		if len(args) == 2 {
+			start = args[1]
+		}
+		return runBrowse(c, date, start, transport)
 	}
 
 	backupPath := isBackupPath(args)
@@ -272,7 +269,7 @@ func initializeBackupEncryption(c *Config, explicit string) error {
 	return c.InitializeEncryption(selected)
 }
 
-func runBrowse(c Config, date string, transport Transport) (result error) {
+func runBrowse(c Config, date, start string, transport Transport) (result error) {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	s, closeClient, err := openConfiguredAgent(ctx, c, transport)
 	defer func() {
@@ -285,7 +282,7 @@ func runBrowse(c Config, date string, transport Transport) (result error) {
 		s.crypto.SetPrompt(cfg.ReadObjectPassword)
 		s.sessionDate = date
 		s.progress = progressPrinter(os.Stderr)
-		err = s.browse(ctx, os.Stdin, os.Stdout)
+		err = s.browse(ctx, os.Stdin, os.Stdout, start)
 	}
 	if ctx.Err() != nil && errors.Is(err, context.Canceled) {
 		return nil

@@ -3,8 +3,6 @@ name: hoba-light
 on:
   push:
     branches: [next]
-  pull_request:
-    branches: [main]
   workflow_dispatch:
     inputs:
       publish:
@@ -60,14 +58,10 @@ jobs:
             platform: windows-arm64
             system: windows
             arch: arm64
-          - runner: macos-15
+          - runner: macos-26
             platform: darwin-arm64
             system: darwin
             arch: arm64
-          - runner: macos-15-intel
-            platform: darwin-amd64
-            system: darwin
-            arch: amd64
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
     defaults:

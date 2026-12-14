@@ -1,5 +1,5 @@
-# Local path or HTTP(S) URL. Relative paths use this file's directory.
-storage: .
+# Local backups live beside this file. Uncomment to use a remote server.
+# server: https://backup.example.org
 
 # Files and directories. An empty list requires a path on the command line.
 # directories:
@@ -31,3 +31,9 @@ chunking:
 
 # Patterns relative to each source, e.g. ["*.log", "cache/", "/temp/"].
 exclude: []
+
+# Zero keeps all sessions. Trash expires only when gc runs.
+retention:
+  days: 0
+  sessions: 0
+  trash_days: 30

@@ -10,9 +10,8 @@ type File = model.File
 type Session = model.Session
 
 type Storage struct {
-	crypto             *objectcrypto.Ring
-	backend            storageBackend
-	retention          Retention
-	trashRetentionDays int
-	progress           func(progressUpdate)
+	crypto    *objectcrypto.Ring
+	backend   storageBackend
+	retention Retention
+	progress  func(progressUpdate)
 }

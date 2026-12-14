@@ -1,7 +1,9 @@
 package agent
 
 import (
+	"database/sql"
 	"log"
+	"sync"
 
 	"github.com/hoba-soft/hoba-light/internal/config"
 	"github.com/hoba-soft/hoba-light/internal/model"
@@ -20,6 +22,8 @@ type Reference = model.Reference
 const referenceFormat = model.ReferenceFormat
 
 type Agent struct {
+	index           func() (*sql.DB, error)
+	pendingFiles    sync.Map
 	connectSource   sourceplugin.Connect
 	crypto          *objectcrypto.Ring
 	cacheDir        string

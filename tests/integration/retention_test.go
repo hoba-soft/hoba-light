@@ -16,7 +16,7 @@ func TestRetentionGCCLI(t *testing.T) {
 	writeFile(t, file, []byte("new contents"))
 	c.ok("backup", c.source)
 	newest := latestRef(c.refs()).Session
-	config := filepath.Join(c.root, "retention.conf")
+	config := filepath.Join(c.storage, "retention.conf")
 	writeFile(t, config, []byte("retention:\n  days: 30\n  sessions: 1\n"))
 	out := c.ok("--config", config, "gc", "--dry-run")
 	requireOutput(t, out, "Would delete session "+old, "retention")

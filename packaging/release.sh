@@ -8,9 +8,24 @@ if draft=$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isDraft --j
 else
   draft=""
 fi
+notes=$(mktemp)
+trap 'rm -f "$notes"' EXIT
+git show "${RELEASE_COMMIT}:CHANGELOG.md" | awk -v version="$version" '
+  /^##[[:space:]]/ {
+    selected = ($2 == version)
+    if (selected) matches++
+    next
+  }
+  selected {
+    if (!content && !NF) next
+    if (NF) content = 1
+    print
+  }
+  END { if (matches != 1 || !content) exit 1 }
+' > "$notes" || { echo "Expected one non-empty CHANGELOG.md section for $version" >&2; exit 1; }
 mkdir -p collected dist
 gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --pattern 'hobalight-*' --dir collected
-for platform in linux-amd64 linux-arm64 darwin-amd64 darwin-arm64 windows-amd64 windows-arm64; do
+for platform in linux-amd64 linux-arm64 darwin-arm64 windows-amd64 windows-arm64; do
   system="${platform%-*}"
   arch="${platform##*-}"
   suffixes=(tar.gz)
@@ -35,6 +50,6 @@ fi
 if [[ "$draft" == "true" ]]; then
   gh release upload "$tag" dist/* --repo "$GITHUB_REPOSITORY" --clobber
 else
-  gh release create "$tag" dist/* --repo "$GITHUB_REPOSITORY" --verify-tag --target "$RELEASE_COMMIT" --title "Hoba Light $version" --notes "" --draft
+  gh release create "$tag" dist/* --repo "$GITHUB_REPOSITORY" --verify-tag --target "$RELEASE_COMMIT" --title "Hoba Light $version" --draft
 fi
-gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --draft=false
+gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --notes-file "$notes" --draft=false

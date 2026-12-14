@@ -17,7 +17,7 @@ func TestCombinedBackupSession(t *testing.T) {
 	c.ok("backup", nested)
 	legacy := latestRef(c.refs()).Session
 
-	config := filepath.Join(c.root, "combined.conf")
+	config := filepath.Join(c.storage, "combined.conf")
 	yamlFile(t, config, Config{Directories: []Source{
 		{Path: c.source, Exclude: []string{"/nested/excluded"}},
 		{Path: nested},

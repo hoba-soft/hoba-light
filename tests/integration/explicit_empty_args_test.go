@@ -8,8 +8,8 @@ import (
 
 func TestStorageRejectsExplicitEmptyConfig(t *testing.T) {
 	c := newCLI(t)
-	config := filepath.Join(c.root, "selected storage.yaml")
-	yamlFile(t, config, Config{Storage: c.storage})
+	config := filepath.Join(c.storage, "hobalight.conf")
+	yamlFile(t, config, Config{})
 
 	for _, args := range [][]string{
 		{"--config", "", "gc", "--dry-run"},
@@ -32,7 +32,7 @@ func TestStorageRejectsExplicitEmptyConfig(t *testing.T) {
 
 func TestBackupRejectsExplicitEmptySource(t *testing.T) {
 	c := newCLI(t)
-	config := filepath.Join(c.root, "sources.yaml")
+	config := filepath.Join(c.storage, "sources.yaml")
 	yamlFile(t, config, Config{Directories: []Source{{Path: c.source}}})
 	writeFile(t, filepath.Join(c.source, "configured.txt"), []byte("configured source"))
 	writeFile(t, filepath.Join(c.root, "working.txt"), []byte("working directory"))

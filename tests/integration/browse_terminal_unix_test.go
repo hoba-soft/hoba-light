@@ -32,16 +32,17 @@ func TestBrowseNarrowTerminal(t *testing.T) {
 	password := "terminal fixture password"
 	profile, err := objectcrypto.NewProfile(password)
 	must(t, err)
-	encryptedConfig := filepath.Join(c.root, "encrypted.yaml")
-	yamlFile(t, encryptedConfig, Config{Storage: c.storage, Encryption: &profile})
+	encryptedConfig := filepath.Join(c.storage, "encrypted.yaml")
+	yamlFile(t, encryptedConfig, Config{Encryption: &profile})
 	writeFile(t, filepath.Join(c.source, "encrypted.txt"), []byte("requires a key"))
 	out, err := c.command(map[string]string{"HOBALIGHT_PASSWORD": password}, "--config", encryptedConfig, "backup", c.source)
 	if err != nil {
 		t.Fatalf("encrypted backup: %v\n%s", err, out)
 	}
 
-	config := filepath.Join(c.root, "fresh", "agent.yaml")
-	yamlFile(t, config, Config{Storage: c.storage})
+	config := filepath.Join(c.storage, "agent.yaml")
+	must(t, os.RemoveAll(c.cacheDir()))
+	yamlFile(t, config, Config{})
 	script := filepath.Join(c.root, "browse.expect")
 	for _, opener := range []string{"open", "xdg-open"} {
 		name := filepath.Join(c.root, opener)
@@ -64,7 +65,8 @@ proc check {text} {
 check "(empty to skip)"
 send "\r"
 check "hobalight "
-check "\r\nSession\r\n┌"
+check "\r\nSessions  "
+check "\r\n┌"
 check "Skipped sessions: 1"
 check "q Quit"
 send "\r"

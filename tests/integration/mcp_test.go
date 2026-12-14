@@ -61,8 +61,8 @@ func waitMCPBackup(t *testing.T, ctx context.Context, session *mcp.ClientSession
 func TestMCPAgentToolsOverStdio(t *testing.T) {
 	c := newCLI(t)
 	other := filepath.Join(c.root, "other")
-	config := filepath.Join(c.root, "mcp.conf")
-	yamlFile(t, config, Config{Storage: c.storage, Transport: "pipe", Directories: []Source{
+	config := filepath.Join(c.storage, "mcp.conf")
+	yamlFile(t, config, Config{Directories: []Source{
 		{Path: c.source, Exclude: []string{"*.tmp"}},
 		{Path: other},
 	}})
@@ -80,7 +80,6 @@ func TestMCPAgentToolsOverStdio(t *testing.T) {
 			cmd.Env = append(cmd.Env, value)
 		}
 	}
-	cmd.Env = append(cmd.Env, "HOBALIGHT_STORAGE_BINARY="+storageBinary)
 	progress := make(chan float64, 1)
 	client := mcp.NewClient(&mcp.Implementation{Name: "hoba-integration", Version: "1"}, &mcp.ClientOptions{
 		ProgressNotificationHandler: func(_ context.Context, r *mcp.ProgressNotificationClientRequest) {

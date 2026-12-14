@@ -2,7 +2,9 @@ package agent
 
 import (
 	"context"
+	"database/sql"
 	"path/filepath"
+	"sync"
 
 	"github.com/hoba-soft/hoba-light/internal/config"
 )
@@ -24,26 +26,29 @@ func openConfiguredAgent(ctx context.Context, c Config, transport Transport) (*A
 	if err != nil {
 		return nil, nil, err
 	}
-	client, localRoot, closeClient, err := transport.Connect(ctx, c.Storage)
+	client, localRoot, closeClient, err := transport.Connect(ctx, c.Endpoint())
 	if err != nil {
 		return nil, nil, err
 	}
 	s := New(client, localRoot, transport.Source)
 	s.clientName = transport.Client
 	s.crypto = ring
-	s.cacheDir = cacheDirectory(c.Path, c.Storage)
-	sensitive := ring.Sensitive()
-	for _, source := range c.Directories {
-		if source.Encryption != nil {
-			sensitive = true
-		}
-	}
-	if sensitive {
-		s.cacheDir = ""
-	}
+	s.cacheDir = cacheDirectory(c.Path)
 	s.logRoot = filepath.Join(filepath.Dir(c.Path), "logs")
 	s.excludes = rules
 	s.workers = c.Workers
 	s.chunking = c.Chunking
-	return s, closeClient, nil
+	var index *sql.DB
+	s.index = sync.OnceValues(func() (*sql.DB, error) {
+		db, err := s.connectIndex()
+		index = db
+		return db, err
+	})
+	return s, func() error {
+		s.flushFiles()
+		if index != nil {
+			_ = index.Close()
+		}
+		return closeClient()
+	}, nil
 }

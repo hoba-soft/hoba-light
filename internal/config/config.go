@@ -48,8 +48,8 @@ func DefaultPath(binaryDirectory string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	_, writeErr := fmt.Fprintf(f, `# Local path or HTTP(S) URL. Relative paths use this file's directory.
-storage: .
+	_, writeErr := fmt.Fprintf(f, `# Local backups live beside this file. Uncomment to use a remote server.
+# server: https://backup.example.org
 
 # Files and directories. An empty list requires a path on the command line.
 # directories:
@@ -81,11 +81,17 @@ chunking:
 
 # Patterns relative to each source, e.g. ["*.log", "cache/", "/temp/"].
 exclude: []
-`, DefaultWorkers)
+
+# Zero keeps all sessions. Trash expires only when gc runs.
+retention:
+  days: 0
+  sessions: 0
+  trash_days: %d
+`, DefaultWorkers, DefaultTrashRetentionDays)
 	return name, errors.Join(writeErr, f.Close())
 }
 
-// Relative storage and source paths use the selected configuration directory.
+// Relative source paths use the selected configuration directory.
 func LoadAt(name, binaryDirectory string) (Config, error) {
 	if name == "" {
 		var err error
@@ -98,21 +104,20 @@ func LoadAt(name, binaryDirectory string) (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
-	c := Config{TrashRetentionDays: DefaultTrashRetentionDays, Storage: ".", Workers: DefaultWorkers, Path: name, Sources: map[string]string{}}
+	c := Config{Workers: DefaultWorkers, Path: name, Sources: map[string]string{}}
 	b, err := os.ReadFile(name)
 	if err != nil {
 		return c, err
 	}
-	// Reject unknown keys so a typo cannot silently drop a setting.
-	if err := decodeYAMLDocument(bytes.NewReader(b), &c, true); err != nil && !errors.Is(err, io.EOF) {
-		return c, fmt.Errorf("%s: %w", name, err)
+	if err := c.decodeSettings(b); err != nil {
+		return c, err
 	}
 	c.originalYAML = b
 	var fields map[string]yaml.Node
 	if err := yaml.Unmarshal(b, &fields); err != nil {
 		return c, err
 	}
-	for _, key := range []string{"storage", "directories", "workers", "chunking", "exclude", "trash_retention_days", "retention"} {
+	for _, key := range []string{"directories", "workers", "chunking", "exclude", "retention"} {
 		c.Sources[key] = "default"
 		if node, ok := fields[key]; ok && node.Tag != "!!null" {
 			c.Sources[key] = "config"
@@ -120,9 +125,6 @@ func LoadAt(name, binaryDirectory string) (Config, error) {
 		if _, ok := os.LookupEnv("HOBALIGHT_" + strings.ToUpper(key)); ok {
 			c.Sources[key] = "HOBALIGHT_" + strings.ToUpper(key)
 		}
-	}
-	if v, ok := os.LookupEnv("HOBALIGHT_STORAGE"); ok {
-		c.Storage = v
 	}
 	if v, ok := os.LookupEnv("HOBALIGHT_DIRECTORIES"); ok {
 		if err := decodeYAMLDocument(strings.NewReader(v), &c.Directories, false); err != nil && !errors.Is(err, io.EOF) {
@@ -135,16 +137,20 @@ func LoadAt(name, binaryDirectory string) (Config, error) {
 			return c, fmt.Errorf("HOBALIGHT_WORKERS must be a positive integer: %w", err)
 		}
 	}
+	if value, ok := os.LookupEnv("HOBALIGHT_RETENTION"); ok {
+		var override model.Retention
+		if err := decodeYAMLDocument(strings.NewReader(value), &override, true); err != nil {
+			return c, fmt.Errorf("HOBALIGHT_RETENTION: %w", err)
+		}
+		if override.TrashDays == 0 {
+			override.TrashDays = c.Retention.TrashDays
+		}
+		c.Retention = override
+	}
 	if value, ok := os.LookupEnv("HOBALIGHT_TRASH_RETENTION_DAYS"); ok {
-		c.TrashRetentionDays, err = strconv.Atoi(value)
+		c.Retention.TrashDays, err = strconv.Atoi(value)
 		if err != nil {
 			return c, fmt.Errorf("HOBALIGHT_TRASH_RETENTION_DAYS must be a positive integer: %w", err)
-		}
-	}
-	if value, ok := os.LookupEnv("HOBALIGHT_RETENTION"); ok {
-		c.Retention = model.Retention{}
-		if err := decodeYAMLDocument(strings.NewReader(value), &c.Retention, true); err != nil {
-			return c, fmt.Errorf("HOBALIGHT_RETENTION: %w", err)
 		}
 	}
 	if value, ok := os.LookupEnv("HOBALIGHT_CHUNKING"); ok {
@@ -165,8 +171,8 @@ func LoadAt(name, binaryDirectory string) (Config, error) {
 	if err := c.Retention.Validate(); err != nil {
 		return c, err
 	}
-	if c.TrashRetentionDays < 1 || c.TrashRetentionDays > 365000 {
-		return c, errors.New("trash_retention_days must be between 1 and 365000")
+	if c.Retention.TrashDays < 1 || c.Retention.TrashDays > 365000 {
+		return c, errors.New("retention.trash_days must be between 1 and 365000")
 	}
 	if value, ok := os.LookupEnv("HOBALIGHT_EXCLUDE"); ok {
 		if err := decodeYAMLDocument(strings.NewReader(value), &c.Exclude, false); err != nil && !errors.Is(err, io.EOF) {
@@ -179,22 +185,10 @@ func LoadAt(name, binaryDirectory string) (Config, error) {
 	if c.Workers < 1 {
 		return c, errors.New("workers must be a positive integer")
 	}
-	if c.Storage == "" {
-		c.Storage = "."
-	}
-	if c.Storage == "~" || strings.HasPrefix(c.Storage, "~/") || strings.HasPrefix(c.Storage, "~"+string(filepath.Separator)) {
-		home, homeErr := os.UserHomeDir()
-		if homeErr != nil {
-			return c, fmt.Errorf("resolve storage home directory: %w", homeErr)
+	if c.Server != "" {
+		if u, err := objectapi.StorageURL(c.Server); err != nil || u == nil {
+			return c, fmt.Errorf("server: invalid storage URL %q (expected HTTP or HTTPS)", c.Server)
 		}
-		c.Storage = filepath.Join(home, filepath.FromSlash(c.Storage[1:]))
-	}
-	endpoint, err := objectapi.StorageURL(c.Storage)
-	if err != nil {
-		return c, err
-	}
-	if endpoint == nil && !filepath.IsAbs(c.Storage) {
-		c.Storage = filepath.Join(filepath.Dir(name), c.Storage)
 	}
 	for i := range c.Directories {
 		source := &c.Directories[i]
@@ -208,10 +202,36 @@ func LoadAt(name, binaryDirectory string) (Config, error) {
 			source.Path = filepath.Join(filepath.Dir(name), source.Path)
 		}
 	}
-	if endpoint == nil {
-		c.Storage, err = filepath.Abs(c.Storage)
+	return c, nil
+}
+func (c Config) Endpoint() string {
+	if c.Server != "" {
+		return c.Server
 	}
-	return c, err
+	return filepath.Dir(c.Path)
+}
+
+func (c *Config) decodeSettings(b []byte) error {
+	// Reject unknown keys so a typo cannot silently drop a setting.
+	// Version 1.8 wrote this header into shared configs. It is not a user setting.
+	document := struct {
+		*Config         `yaml:",inline"`
+		LegacyTrashDays *int      `yaml:"trash_retention_days"`
+		IgnoredStorage  yaml.Node `yaml:"storage"`
+		IgnoredHeader   yaml.Node `yaml:"store_format"`
+	}{Config: c}
+	if err := decodeYAMLDocument(bytes.NewReader(b), &document, true); err != nil && !errors.Is(err, io.EOF) {
+		return fmt.Errorf("%s: %w", c.Path, err)
+	}
+	if document.LegacyTrashDays != nil {
+		if c.Retention.TrashDays != 0 {
+			return errors.New("use only retention.trash_days or trash_retention_days")
+		}
+		c.Retention.TrashDays = *document.LegacyTrashDays
+	} else if c.Retention.TrashDays == 0 {
+		c.Retention.TrashDays = DefaultTrashRetentionDays
+	}
+	return nil
 }
 
 func decodeYAMLDocument(input io.Reader, target any, knownFields bool) error {
@@ -235,19 +255,15 @@ const DefaultWorkers = 4
 const DefaultTrashRetentionDays = 30
 
 type Config struct {
-	StoreFormat        *int `yaml:"store_format,omitempty"`
-	originalYAML       []byte
-	Encryption         *objectcrypto.Profile `yaml:"encryption,omitempty"`
-	Passwords          []string              `yaml:"-" json:"-"`
-	Chunking           Chunking              `yaml:"chunking,omitempty"`
-	Transport          string                `yaml:"transport,omitempty"`
-	StorageBinary      string                `yaml:"storage_binary,omitempty"`
-	Retention          model.Retention       `yaml:"retention,omitempty"`
-	TrashRetentionDays int                   `yaml:"trash_retention_days,omitempty"`
-	Path               string                `yaml:"-"`
-	Sources            map[string]string     `yaml:"-"`
-	Exclude            []string              `yaml:"exclude,omitempty"`
-	Workers            int                   `yaml:"workers,omitempty"`
-	Storage            string                `yaml:"storage"`
-	Directories        []Source              `yaml:"directories"`
+	originalYAML []byte
+	Encryption   *objectcrypto.Profile `yaml:"encryption,omitempty"`
+	Passwords    []string              `yaml:"-" json:"-"`
+	Chunking     Chunking              `yaml:"chunking,omitempty"`
+	Retention    model.Retention       `yaml:"retention,omitempty"`
+	Path         string                `yaml:"-"`
+	Sources      map[string]string     `yaml:"-"`
+	Exclude      []string              `yaml:"exclude,omitempty"`
+	Workers      int                   `yaml:"workers,omitempty"`
+	Server       string                `yaml:"server,omitempty"`
+	Directories  []Source              `yaml:"directories"`
 }

@@ -19,7 +19,7 @@ type sessionFile struct {
 
 // Hidden files include macOS AppleDouble sidecars, not session references.
 
-func (s *Agent) sessionReferences() ([]Reference, error) { return s.agentReferences() }
+func (s *Agent) sessionReferences() ([]Reference, error) { return s.agentReferences(nil) }
 
 // groupedReferences keeps newest-first ordering within alphabetically sorted sources.
 func groupedReferences(refs []Reference) []Reference {
@@ -76,7 +76,8 @@ func (s *Agent) list(args []string, output io.Writer) error {
 		return errors.New("usage: list [session-hash] [relative/path]")
 	}
 	if len(args) == 0 {
-		refs, err := s.sessionReferences()
+		stats := make(map[string]tableStats)
+		refs, err := s.agentReferences(stats)
 		if err != nil {
 			return err
 		}
@@ -84,7 +85,7 @@ func (s *Agent) list(args []string, output io.Writer) error {
 		if err != nil {
 			return err
 		}
-		stats := s.referenceStats(refs)
+
 		var names []string
 		var values []tableStats
 		for _, ref := range refs {
@@ -202,10 +203,10 @@ func referenceFiles(ref Reference) ([]sessionFile, bool) {
 }
 
 func (s *Agent) listingFiles(id string) (Session, []sessionFile, error) {
-	if s.sessionListings == nil {
-		_, _ = s.sessionReferences()
-	}
 	ref, ok := s.sessionListings[id]
+	if !ok {
+		ref, ok = s.cachedReference(id)
+	}
 	return s.filesWithReference(id, ref, ok)
 }
 
@@ -213,6 +214,12 @@ func (s *Agent) filesWithReference(id string, ref Reference, ok bool) (Session, 
 	var session Session
 	if err := s.read(id, 'S', &session); err != nil {
 		return session, nil, err
+	}
+	if !ok && s.cacheDir != "" {
+		if listing, e := s.referenceFromSession(id, session); e == nil {
+			_ = s.saveListing(listing, session)
+			ref, ok = listing, true
+		}
 	}
 	files, err := s.listingFromSession(session, ref, ok)
 	return session, files, err

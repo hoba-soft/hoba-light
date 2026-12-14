@@ -1,6 +1,8 @@
 package integration
 
 import (
+	"database/sql"
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -15,10 +17,10 @@ func TestInfoStorageCLI(t *testing.T) {
 	c.ok("backup", c.source)
 	writeFile(t, filepath.Join(c.storage, "trash", "example"), []byte("trash"))
 	out := c.ok("info")
-	requireOutput(t, out, "Sessions: 1", "Active objects: 3,", "Trash: 1 files, 5 B", "Total stored:", "working_directory:", "executable:", "restore_default:", "trash_retention_days: 30", strconv.Quote(c.storage))
+	requireOutput(t, out, "Sessions: 1", "Active objects: 3,", "Trash: 1 files, 5 B", "Total stored:", "working_directory:", "executable:", "restore_default:", "trash_days: 30", strconv.Quote(c.storage))
 	c.fails("usage: info", "info", "extra")
 	// A broken config must not prevent help from being displayed.
-	bad := filepath.Join(c.root, "broken.conf")
+	bad := filepath.Join(c.storage, "broken.conf")
 	writeFile(t, bad, []byte("invalid: ["))
 	requireOutput(t, c.ok("--config", bad), "Usage:")
 	before, err := os.ReadDir(c.storage)
@@ -33,9 +35,9 @@ func TestInfoStorageCLI(t *testing.T) {
 
 func TestInfoAgentCLI(t *testing.T) {
 	root := t.TempDir()
-	storage := filepath.Join(root, "unopened-store")
+
 	config := filepath.Join(root, "hobalight.conf")
-	yamlFile(t, config, Config{Storage: storage, Transport: "pipe"})
+	yamlFile(t, config, Config{})
 	command := exec.Command(standaloneAgentBinary, "--config", config, "info")
 	for _, entry := range command.Environ() {
 		if !strings.HasPrefix(strings.ToUpper(entry), "HOBALIGHT_") {
@@ -46,8 +48,8 @@ func TestInfoAgentCLI(t *testing.T) {
 	if err != nil {
 		t.Fatalf("agent info failed: %v\n%s", err, out)
 	}
-	requireOutput(t, string(out), "hobalight-agent", "config: "+config, "storage: "+storage, "transport: pipe")
-	if _, err := os.Stat(storage); !os.IsNotExist(err) {
+	requireOutput(t, string(out), "hobalight-agent", "config: "+config, "storage: "+root, "transport: pipe")
+	if _, err := os.Stat(filepath.Join(root, "objects")); !os.IsNotExist(err) {
 		t.Fatalf("agent info opened storage: %v", err)
 	}
 }
@@ -56,9 +58,9 @@ func TestSharedClientState(t *testing.T) {
 	c := newCLI(t)
 	installed := filepath.Join(t.TempDir(), "hl"+filepath.Ext(testBinary))
 	writeExecutable(t, installed, testBinary)
-	config := filepath.Join(c.root, "hobalight.conf")
+	config := filepath.Join(c.storage, "hobalight.conf")
 	writeFile(t, config, []byte("storage: repository\ntrash_retention_days: 17\n"))
-	c.storage = filepath.Join(c.root, "repository")
+
 	writeFile(t, filepath.Join(c.source, "note"), []byte("hello"))
 	run := func(binary string, args ...string) string {
 		t.Helper()
@@ -81,7 +83,7 @@ func TestSharedClientState(t *testing.T) {
 	if len(ids) != 2 {
 		t.Fatal(ids)
 	}
-	logs, err := filepath.Glob(filepath.Join(c.root, "logs", "*.log"))
+	logs, err := filepath.Glob(filepath.Join(c.storage, "logs", "*.log"))
 	must(t, err)
 	if len(logs) != 2 {
 		t.Fatal(logs)
@@ -93,13 +95,18 @@ func TestSharedClientState(t *testing.T) {
 		if session.Version == "" {
 			t.Fatal("missing client version")
 		}
-		files, err := filepath.Glob(filepath.Join(c.root, "sessions", "*", id+".yaml"))
+		files, err := filepath.Glob(filepath.Join(c.storage, "sessions", "index.sqlite"))
 		must(t, err)
 		if len(files) != 1 {
 			t.Fatal(files)
 		}
-		var ref Reference
-		decodeFile(t, files[0], &ref)
+		db, err := sql.Open("sqlite", files[0])
+		must(t, err)
+		var data []byte
+		must(t, db.QueryRow("SELECT header FROM sessions WHERE hash=?", id).Scan(&data))
+		must(t, db.Close())
+		var ref Session
+		must(t, json.Unmarshal(data, &ref))
 		if ref.Client != session.Client || ref.Version != session.Version {
 			t.Fatalf("incorrect cached client for %s", id)
 		}
@@ -118,11 +125,11 @@ func TestSharedClientState(t *testing.T) {
 		t.Fatal(seen)
 	}
 	for _, dir := range []string{"agent", "agent-logs"} {
-		if _, err := os.Stat(filepath.Join(c.root, dir)); !os.IsNotExist(err) {
+		if _, err := os.Stat(filepath.Join(c.storage, dir)); !os.IsNotExist(err) {
 			t.Fatal(dir, err)
 		}
 	}
-	requireOutput(t, run(storageBinary, "info"), "trash_retention_days: 17", "Sessions: 2")
-	requireOutput(t, run(installed, "storage-info"), "trash_retention_days: 17", "Sessions: 2")
+	requireOutput(t, run(storageBinary, "info"), "trash_days: 17", "Sessions: 2")
+	requireOutput(t, run(installed, "storage-info"), "trash_days: 17", "Sessions: 2")
 	requireOutput(t, run(installed, "serve", "--help"), "Usage: hl ")
 }

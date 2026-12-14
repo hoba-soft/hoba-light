@@ -65,9 +65,9 @@ func testMCPShutdownCancelsActiveRestore(t *testing.T, notify string) {
 	}))
 	defer server.Close()
 
-	config := filepath.Join(c.root, "signal.conf")
+	config := filepath.Join(c.storage, "signal.conf")
 	destination := filepath.Join(c.root, "restore")
-	yamlFile(t, config, Config{Storage: server.URL})
+	yamlFile(t, config, Config{Server: server.URL})
 	command := exec.CommandContext(ctx, standaloneAgentBinary, "--config", config, "mcp")
 	command.Dir = c.root
 	for _, env := range os.Environ() {
@@ -140,8 +140,8 @@ func testMCPShutdownDoesNotWaitForBlockedStdout(t *testing.T, notify string) {
 	writeFile(t, filepath.Join(c.source, "file"), bytes.Repeat([]byte("data"), 1<<18))
 	c.ok("backup", c.source)
 	fileID := c.ids('F')[0]
-	config := filepath.Join(c.root, "output.conf")
-	yamlFile(t, config, Config{Storage: c.storage, Transport: "pipe"})
+	config := filepath.Join(c.storage, "output.conf")
+	yamlFile(t, config, Config{})
 
 	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
 	defer cancel()

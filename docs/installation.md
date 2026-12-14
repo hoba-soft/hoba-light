@@ -1,7 +1,8 @@
 # Install
 
 Download a package from this repository's Releases.
-Choose `amd64` for Intel/AMD or `arm64` for ARM, including Apple Silicon.
+For Linux and Windows, choose `amd64` for Intel/AMD or `arm64` for ARM.
+macOS packages require Apple Silicon. Version 1.8.0 was the last release for Intel Macs.
 Checksums are in `SHA256SUMS`. Packages are unsigned; macOS packages are not notarized.
 
 Installers provide one executable, `hl` (`hl.exe` on Windows). Run `hl --help`

@@ -19,8 +19,8 @@ func TestMCPFileResultsOverStdio(t *testing.T) {
 	c.ok("backup", c.source)
 	sessionID := latestRef(c.refs()).Session
 
-	config := filepath.Join(c.root, "mcp-files.conf")
-	yamlFile(t, config, Config{Storage: c.storage, Transport: "pipe"})
+	config := filepath.Join(c.storage, "mcp-files.conf")
+	yamlFile(t, config, Config{})
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, testBinary, "--config", config, "mcp")
@@ -30,7 +30,6 @@ func TestMCPFileResultsOverStdio(t *testing.T) {
 			cmd.Env = append(cmd.Env, value)
 		}
 	}
-	cmd.Env = append(cmd.Env, "HOBALIGHT_STORAGE_BINARY="+storageBinary)
 	client := mcp.NewClient(&mcp.Implementation{Name: "hoba-file-results-test", Version: "1"}, nil)
 	session, err := client.Connect(ctx, &mcp.CommandTransport{Command: cmd}, nil)
 	must(t, err)

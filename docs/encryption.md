@@ -106,8 +106,7 @@ authentication can mean a wrong key or corruption. Neither proves its cause.
 
 New objects use the active write key. Existing verified plain/old-key objects
 are reusable; enabling encryption does not migrate existing content. Missing
-keys or conflicting content never authorize replacement. Local session caches
-are disabled when encryption secrets/profile are configured.
+keys or conflicting content never authorize replacement. The local SQLite index includes readable paths, object IDs, sizes and session metadata such as comments and errors, even for encrypted backups. Protect the configuration directory accordingly. File contents and passwords stay out of the index.
 
 Verify traverses S -> F -> B, checking existing IDs, schemas, chunk order/size,
 paths and checksums as well as AEAD. Missing keys/unsupported encryption make
@@ -129,7 +128,7 @@ hl reencrypt
 ```
 
 For a separate storage deployment, stop the server and run
-`hl --storage /path/to/backups reencrypt` on the storage host.
+`hl --config /path/to/backups/hobalight.conf reencrypt` on the storage host.
 
 The command encrypts plaintext objects and replaces older encrypted
 representations while preserving object IDs. It validates each object before

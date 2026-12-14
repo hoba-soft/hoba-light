@@ -38,7 +38,7 @@ func TestMCPDisconnectCancelsBlockedBackup(t *testing.T) {
 	config := filepath.Join(root, "mcp.conf")
 	source := filepath.Join(root, "source")
 	makeDir(t, source)
-	yamlFile(t, config, Config{Storage: server.URL, Directories: []Source{{Path: source}}})
+	yamlFile(t, config, Config{Server: server.URL, Directories: []Source{{Path: source}}})
 	command := exec.CommandContext(ctx, standaloneAgentBinary, "--config", config, "mcp")
 	command.Dir = root
 	for _, env := range os.Environ() {

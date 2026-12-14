@@ -2,7 +2,6 @@ package agent
 
 import (
 	"context"
-	"errors"
 
 	"github.com/hoba-soft/hoba-light/internal/objectapi"
 	"github.com/hoba-soft/hoba-light/internal/sourceplugin"
@@ -18,16 +17,9 @@ type Transport struct {
 	Connect func(ctx context.Context, endpoint string) (client *objectapi.Client, localRoot string, close func() error, err error)
 }
 
-// HTTPTransport selects the network client for an HTTP(S) storage endpoint.
-func HTTPTransport(endpoint string) (Transport, error) {
-	address, err := objectapi.StorageURL(endpoint)
-	if err != nil {
-		return Transport{}, err
-	}
-	if address == nil {
-		return Transport{}, errors.New("hobalight-agent requires an HTTP(S) storage URL; use hobalight for local storage")
-	}
-	return Transport{Name: "http", Connect: connectHTTP}, nil
+// HTTPTransport connects to the endpoint selected by the client.
+func HTTPTransport() Transport {
+	return Transport{Name: "http", Connect: connectHTTP}
 }
 
 func connectHTTP(ctx context.Context, endpoint string) (*objectapi.Client, string, func() error, error) {

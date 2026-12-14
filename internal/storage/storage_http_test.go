@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -204,7 +205,7 @@ func TestHTTPMaintenanceBeforeFirstRequest(t *testing.T) {
 
 func TestEmbeddedStorageReleasesRepository(t *testing.T) {
 	root := t.TempDir()
-	client, stop, err := OpenEmbedded(context.Background(), root)
+	client, stop, err := OpenEmbedded(context.Background(), filepath.Join(root, storeMarker))
 	must(t, err)
 	firstStop := stop
 	t.Cleanup(func() { must(t, firstStop()) })
@@ -212,7 +213,7 @@ func TestEmbeddedStorageReleasesRepository(t *testing.T) {
 	must(t, client.Create(id, strings.NewReader("opaque bytes")))
 	must(t, stop())
 
-	client, stop, err = OpenEmbedded(context.Background(), root)
+	client, stop, err = OpenEmbedded(context.Background(), filepath.Join(root, storeMarker))
 	must(t, err)
 	defer func() { must(t, stop()) }()
 	got, err := client.Read(id)

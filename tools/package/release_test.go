@@ -9,7 +9,7 @@ import (
 	"testing"
 )
 
-func TestReleasePublishesPackagesWithoutChangingNotes(t *testing.T) {
+func TestReleasePublishesVersionNotes(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("release publishing runs on Linux")
 	}
@@ -18,7 +18,7 @@ func TestReleasePublishesPackagesWithoutChangingNotes(t *testing.T) {
 	}
 	script, err := filepath.Abs("../../packaging/release.sh")
 	must(t, err)
-	for _, state := range []string{"new", "draft", "published", "missing-artifact"} {
+	for _, state := range []string{"new", "draft", "published", "missing-artifact", "missing-notes", "empty-notes", "duplicate-notes"} {
 		t.Run(state, func(t *testing.T) {
 			root := t.TempDir()
 			remote := filepath.Join(t.TempDir(), "remote.git")
@@ -36,7 +36,20 @@ func TestReleasePublishesPackagesWithoutChangingNotes(t *testing.T) {
 			git("init", "--bare", remote)
 			git("init", "-b", "main")
 			git("remote", "add", "origin", remote)
-			git("commit", "--allow-empty", "-m", "release candidate")
+			notes := "## 1.2.0 (2026-12-14)\n\n### Changes\n- Fix backups.\n"
+			switch state {
+			case "missing-notes":
+				notes = ""
+			case "empty-notes":
+				notes = "## 1.2.0\n\n"
+			case "duplicate-notes":
+				notes += notes
+			}
+			changelog := filepath.Join(root, "CHANGELOG.md")
+			must(t, os.WriteFile(changelog, []byte("## Unreleased\nFuture\n## 1.2.01\nOther\n"+notes+"## 1.1.0\nPast\n"), 0644))
+			git("add", "CHANGELOG.md")
+			git("commit", "-m", "release candidate")
+			must(t, os.WriteFile(changelog, []byte("Uncommitted edits"), 0644))
 			commit := git("rev-parse", "HEAD")
 			git("push", "origin", "main")
 			if state == "draft" || state == "published" {
@@ -48,6 +61,13 @@ func TestReleasePublishesPackagesWithoutChangingNotes(t *testing.T) {
 			fake := `#!/usr/bin/env bash
 set -eu
 printf '%s\n' "$*" >> "$TEST_RELEASE_LOG"
+if [[ "$1 $2" == 'release edit' ]]; then
+  while [[ $# -gt 0 ]]; do
+    if [[ "$1" == --notes-file ]]; then cat "$2" > "$TEST_RELEASE_LOG.notes"; break; fi
+    shift
+  done
+  exit 0
+fi
 if [[ "$1 $2" == 'release view' ]]; then
   case "$TEST_RELEASE_STATE" in
     draft) echo true ;;
@@ -67,6 +87,9 @@ fi
 					suffixes = []string{"zip", "msi"}
 				}
 				for _, arch := range []string{"amd64", "arm64"} {
+					if system == "darwin" && arch == "amd64" {
+						continue
+					}
 					dir := filepath.Join(root, "collected", "hobalight-"+system+"-"+arch)
 					must(t, os.MkdirAll(dir, 0755))
 					for _, suffix := range suffixes {
@@ -84,13 +107,13 @@ fi
 			command.Dir = root
 			command.Env = append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"), "RELEASE_VERSION=1.2.0", "RELEASE_COMMIT="+commit, "GITHUB_RUN_ID=42", "GITHUB_REPOSITORY=hoba-soft/hoba-light", "TEST_RELEASE_LOG="+log, "TEST_RELEASE_STATE="+state)
 			output, err := command.CombinedOutput()
-			if state == "published" || state == "missing-artifact" {
+			if state == "published" || state == "missing-artifact" || strings.HasSuffix(state, "-notes") {
 				calls, logErr := os.ReadFile(log)
 				must(t, logErr)
 				if err == nil || strings.Contains(string(calls), "release create") || strings.Contains(string(calls), "release upload") {
 					t.Fatalf("must not publish: %v %s\n%s", err, output, calls)
 				}
-				if state == "missing-artifact" && git("ls-remote", "--tags", "origin") != "" {
+				if state != "published" && git("ls-remote", "--tags", "origin") != "" {
 					t.Fatal("an incomplete release must not create a tag")
 				}
 				return
@@ -108,18 +131,20 @@ fi
 			}
 			calls, err := os.ReadFile(log)
 			must(t, err)
-			if strings.Contains(string(calls), "api ") || strings.Contains(string(calls), "--notes-file") {
-				t.Fatal("release must not read notes from PRs or files")
+			published, err := os.ReadFile(log + ".notes")
+			must(t, err)
+			if strings.TrimSpace(string(published)) != "### Changes\n- Fix backups." {
+				t.Fatalf("unexpected release notes %q", published)
 			}
 			action := "release create"
 			if state == "draft" {
 				action = "release upload"
 			}
-			if !strings.Contains(string(calls), action+" v1.2.0") || !strings.Contains(string(calls), "release edit v1.2.0 --repo hoba-soft/hoba-light --draft=false") {
+			if !strings.Contains(string(calls), action+" v1.2.0") || !strings.Contains(string(calls), "release edit v1.2.0 --repo hoba-soft/hoba-light --notes-file") {
 				t.Fatal(string(calls))
 			}
-			if state == "new" && !strings.Contains(string(calls), "--notes  --draft") {
-				t.Fatal("initial release must have empty notes")
+			if !strings.Contains(string(calls), "--draft=false") {
+				t.Fatal(string(calls))
 			}
 		})
 	}
