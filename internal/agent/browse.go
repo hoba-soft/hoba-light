@@ -28,25 +28,24 @@ type browseRow struct {
 }
 
 type browsePage struct {
-	compareVersion *browseVersion
-	searchQuery    string
-	showSources    bool
-	sourceOffset   int
-	baseRows       []browseRow
-	filter         string
-	comparison     *browseComparison
-	change         *browseChange
-	side           string
-	title          string
-	dir            string
-	file           string
-	tree           *browseTree
-	rows           []browseRow
-	selected       int
-	details        *browseVersion
-	view           string
-	session        *Reference
-	preview        *browseContent
+	searchQuery  string
+	showSources  bool
+	sourceOffset int
+	baseRows     []browseRow
+	filter       string
+	comparison   *browseComparison
+	change       *browseChange
+	side         string
+	title        string
+	dir          string
+	file         string
+	tree         *browseTree
+	rows         []browseRow
+	selected     int
+	details      *browseVersion
+	view         string
+	session      *Reference
+	preview      *browseContent
 }
 
 type browseTree struct {
@@ -192,7 +191,10 @@ func (p *browsePage) selectedVersion() *browseVersion {
 	if len(p.rows) == 0 {
 		return nil
 	}
-	row := p.rows[p.selected]
+	return p.rowVersion(p.rows[p.selected])
+}
+
+func (p *browsePage) rowVersion(row browseRow) *browseVersion {
 	if p.comparison != nil && p.change == nil && row.file != "" {
 		change := p.comparison.changes[row.file]
 		if change.after != nil {
@@ -295,7 +297,7 @@ func (s *Agent) browse(parent context.Context, input *os.File, output *os.File) 
 		fmt.Fprint(output, "\x1b[?1049h\x1b[?25l")
 		defer fmt.Fprint(output, "\x1b[?25h\x1b[?1049l")
 	}
-	var compareBase *Reference
+	var compareBase *browseTarget
 	sessions := &browsePage{title: "Session", baseRows: []browseRow{}}
 	for _, ref := range refs {
 		sessions.baseRows = append(sessions.baseRows, browseRow{label: browseSessionLabel(ref), session: &ref, sources: sourcePaths[ref.Session], sourceLines: browseSourceTree(sourcePaths[ref.Session])})
@@ -437,6 +439,9 @@ func (s *Agent) browse(parent context.Context, input *os.File, output *os.File) 
 		}
 		if page.comparison != nil {
 			headers = []string{fmt.Sprintf("Compare %.8s -> %.8s", page.comparison.before.Session, page.comparison.after.Session)}
+			if page.comparison.roots != "" {
+				headers = append(headers, displayPath(page.comparison.roots, width))
+			}
 			location := page.dir
 			if page.change != nil {
 				location = page.change.path + " — " + page.side + " (" + page.view + ")"
@@ -444,14 +449,11 @@ func (s *Agent) browse(parent context.Context, input *os.File, output *os.File) 
 			if location != "" {
 				headers = append(headers, displayPath(location, width))
 			}
-		} else if compareBase != nil {
-			headers = append(headers, fmt.Sprintf("Base %.8s — select second session, d", compareBase.Session))
-		}
-		if page.compareVersion != nil {
-			headers = append(headers, fmt.Sprintf("Base file %.8s — select second version, d", page.compareVersion.id))
-		}
-		if page.searchQuery != "" {
+		} else if page.searchQuery != "" {
 			headers = []string{"Find files: " + page.searchQuery}
+		}
+		if compareBase != nil {
+			headers = append(headers, displayPath(fmt.Sprintf("Base %s %.8s %s", compareBase.kind(), compareBase.ref.Session, compareBase.path), width))
 		}
 		if entry != nil {
 			prompt := "Filter: "
@@ -479,9 +481,12 @@ func (s *Agent) browse(parent context.Context, input *os.File, output *os.File) 
 		if canRestore {
 			label := "r Restore"
 			if page.comparison != nil {
-				side := "after"
-				if page.selectedVersion().ref.Session == page.comparison.before.Session {
-					side = "before"
+				side := page.side
+				if page.change == nil {
+					side = "after"
+					if page.comparison.changes[page.rows[page.selected].file].after == nil {
+						side = "before"
+					}
 				}
 				label += " " + side
 			}
@@ -504,8 +509,10 @@ func (s *Agent) browse(parent context.Context, input *os.File, output *os.File) 
 		if canRestore {
 			commands = append(commands, "o Restore & open")
 		}
-		if page == sessions {
+		if len(page.rows) > 0 && page.target(page.rows[page.selected]) != nil {
 			commands = append(commands, "d Compare / clear base")
+		}
+		if page == sessions {
 			if page.filter == "" {
 				if page.showSources {
 					commands = append(commands, "s Hide sources")
@@ -517,13 +524,10 @@ func (s *Agent) browse(parent context.Context, input *os.File, output *os.File) 
 				commands = append(commands, "PgUp/PgDn Sources")
 			}
 		}
-		if page.versionList() {
-			commands = append(commands, "d Compare / clear base")
-		}
 		if page.details == nil && page.change == nil {
 			commands = append(commands, "/ Filter", "f Find files")
 		}
-		if page.filter != "" || page.compareVersion != nil || compareBase != nil {
+		if page.filter != "" || compareBase != nil {
 			commands = append(commands, "Esc Reset")
 		}
 		if entry != nil {
@@ -567,12 +571,6 @@ func (s *Agent) browse(parent context.Context, input *os.File, output *os.File) 
 			}
 			row := page.rows[i]
 			label := row.label
-			if row.session != nil && compareBase != nil && row.session.Session == compareBase.Session {
-				label = "[base] " + label
-			}
-			if row.version != nil && page.compareVersion != nil && row.version.id == page.compareVersion.id {
-				label = "[base] " + label
-			}
 			hash := ""
 			switch {
 			case row.session != nil:
@@ -592,6 +590,9 @@ func (s *Agent) browse(parent context.Context, input *os.File, output *os.File) 
 				if versions := page.tree.versions[row.file]; len(versions) == 1 {
 					hash = fmt.Sprintf("File %.8s", versions[0].id)
 				}
+			}
+			if compareBase != nil && compareBase.matches(page.target(row)) {
+				label = "[base] " + label
 			}
 			if hash != "" {
 				label = browseRightLabel(label, hash, contentWidth-runewidth.StringWidth(cursor))
@@ -787,60 +788,32 @@ func (s *Agent) browse(parent context.Context, input *os.File, output *os.File) 
 					page.sourceOffset = 0
 				}
 			case "d":
-				if page.versionList() {
-					v := page.selectedVersion()
-					if v == nil {
-						break
-					}
-					if page.compareVersion == nil {
-						page.compareVersion = v
-						break
-					}
-					if page.compareVersion.id == v.id {
-						page.compareVersion = nil
-						break
-					}
-					comparison := &browseComparison{before: page.compareVersion.ref, after: v.ref}
-					change := &browseChange{path: browseAbsolutePath(page.file), mark: "~", before: page.compareVersion, after: v}
-					var next *browsePage
-					var err error
-					if inputErr := browseWithSignals(ctx, inFD, original, func() {
-						next, err = s.browseChangePreview(ctx, comparison, change, "diff", "", previewRows, contentWidth)
-					}); inputErr != nil {
-						return inputErr
-					}
-					if err != nil {
-						message = err.Error()
-					} else {
-						page.compareVersion = nil
-						pages = append(pages, next)
-					}
+				if len(page.rows) == 0 {
 					break
 				}
-				if page != sessions || len(page.rows) == 0 {
+				target := page.target(page.rows[page.selected])
+				if target == nil {
 					break
 				}
-				ref := page.rows[page.selected].session
 				if compareBase == nil {
-					compareBase = ref
+					compareBase = target
 					break
 				}
-				if compareBase.Session == ref.Session {
+				if compareBase.matches(target) {
 					compareBase = nil
 					break
 				}
-				fmt.Fprint(output, "Comparing sessions…\r\n")
-				var comparison *browseComparison
+				var next *browsePage
 				var err error
 				if inputErr := browseWithSignals(ctx, inFD, original, func() {
-					comparison, err = s.compareBrowseSessions(ctx, *compareBase, *ref)
+					next, err = s.compareSelection(ctx, compareBase, target, previewRows, contentWidth)
 				}); inputErr != nil {
 					return inputErr
 				}
 				if err != nil {
 					message = err.Error()
 				} else {
-					pages = append(pages, &browsePage{comparison: comparison})
+					pages = append(pages, next)
 					compareBase = nil
 				}
 			case "q", "interrupt":

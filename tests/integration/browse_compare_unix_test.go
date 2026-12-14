@@ -222,3 +222,80 @@ exit [lindex [wait] 3]
 	assertTree(t, filepath.Join(c.root, "hobalight_restore", old[:8]), map[string][]byte{"version.txt": []byte("original version\n")})
 	assertTree(t, filepath.Join(c.root, "hobalight_restore", newer[:8]), map[string][]byte{"version.txt": []byte("updated version\n")})
 }
+
+func TestBrowseCompareArbitraryPaths(t *testing.T) {
+	expect, err := exec.LookPath("expect")
+	if err != nil {
+		t.Skip("expect required")
+	}
+	c := newCLI(t)
+	writeFile(t, filepath.Join(c.source, "left", "item.txt"), []byte("original data\n"))
+	writeFile(t, filepath.Join(c.source, "left", "other.txt"), []byte("another file\n"))
+	c.ok("backup", c.source)
+	writeFile(t, filepath.Join(c.source, "right", "item.txt"), []byte("changed data\n"))
+	c.ok("backup", c.source)
+	script := filepath.Join(c.root, "compare.expect")
+	writeFile(t, script, []byte(`
+set timeout 8
+spawn sh -c {stty rows 24 cols 60; exec "$@"} sh {*}$argv
+proc check {text} {
+ global spawn_id
+ expect {
+  -exact $text {return}
+  timeout {puts stderr "Timed out: $text";exit 1}
+  eof {puts stderr "Exited: $text";exit 1}
+ }
+}
+check "d Compare / clear base"
+send "j\rd"
+check "Base directory"
+check {[base] left/}
+send "hk\rjd"
+check "left/ -> right/"
+check "~ item.txt"
+check "- other.txt"
+send "\r1"
+check "original data"
+send "2"
+check "changed data"
+send "hhkdjd"
+check "left/ -> right/"
+check "~ item.txt"
+check "r Restore after"
+send "hk\rd"
+check "Base file"
+send "jd"
+check "left/item.txt -> left/other.txt"
+check "Content (text):"
+send "1"
+check "original data"
+check "r Restore before"
+send "2"
+check "another file"
+check "r Restore after"
+send "hdhhj\r"
+check "Base file"
+send "d"
+check "Select another file"
+send "\rd"
+check "left/other.txt -> left/item.txt"
+check "Content (text):"
+send "q"
+expect eof
+exit [lindex [wait] 3]
+`))
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, expect, script, testBinary, "--config", filepath.Join(c.root, "config.yaml"), "browse")
+	yamlFile(t, filepath.Join(c.root, "config.yaml"), Config{Storage: c.storage})
+	cmd.Dir = c.root
+	for _, entry := range os.Environ() {
+		if !strings.HasPrefix(strings.ToUpper(entry), "HOBALIGHT_") {
+			cmd.Env = append(cmd.Env, entry)
+		}
+	}
+	output, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("comparison terminal: %v\n%s", err, output)
+	}
+}

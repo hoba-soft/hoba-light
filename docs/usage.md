@@ -33,8 +33,14 @@ or `o` to restore it and open it in the default application.
 The preview loads data as you scroll. Binary files open in hex. Press `x`
 for hex or `t` for text.
 To compare sessions, press `d` on the base session, then `d` on a second
-session. Pressing `d` on the base again clears the selection. The comparison
-tree shows changed paths: `+` added, `-` removed, `~` modified (including
+session. Inside a session, press `d` on a directory or file, navigate to
+another item of the same kind and press `d` again. Use Left to return to the
+session list and open another session without losing the selection. Directory
+comparisons match paths relative to each selected directory. Files can have
+different names. You can also select file versions from search results or
+the combined tree. Press Esc or `d` on the base again to clear it.
+
+The comparison tree shows changed paths: `+` added, `-` removed, `~` modified (including
 metadata). Directory markers summarize changes below them; unchanged files
 are omitted. Enter opens directories or a file diff. In a file, use `1` for
 before, `2` for after, `d` for diff, and `t`/`x` for text/hex. An absent side
@@ -206,6 +212,8 @@ Remove that partial file before retrying.
 
 Use `hobalight view <file-hash>` to print saved content and
 `hobalight diff <old-session> <new-session>` to compare backups.
+Use `hobalight diff <old-session> <old-path> <new-session> <new-path>`
+for two directories or two files. Repeat the session ID for the same backup.
 
 ## Check and clean up
 

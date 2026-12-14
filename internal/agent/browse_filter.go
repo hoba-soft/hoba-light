@@ -246,18 +246,11 @@ func browseSourceTree(sources []string) []string {
 	return lines
 }
 
-// Esc clears transient choices before it navigates back. Parent list filters
-// remain intact, but a comparison base must not reappear after leaving a preview.
+// Esc clears transient choices before it navigates back. Parent list filters remain intact.
 func resetBrowseState(pages []*browsePage) bool {
 	page := pages[len(pages)-1]
 	reset := page.filter != "" || page.sourceOffset != 0
 	page.filter = ""
 	page.sourceOffset = 0
-	for _, p := range pages {
-		if p.compareVersion != nil {
-			p.compareVersion = nil
-			reset = true
-		}
-	}
 	return reset
 }
