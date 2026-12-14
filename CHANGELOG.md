@@ -1,6 +1,6 @@
 # Hoba Light changelog
 
-## 1.10.0
+## 1.10.0 (2026-12-14)
 
 - Separate keyboard input, navigation and terminal rendering in `hl browse`.
   Report output and terminal cleanup failures. Reuse unchanged rows between keys.
