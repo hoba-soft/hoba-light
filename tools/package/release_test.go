@@ -67,6 +67,9 @@ fi
 					suffixes = []string{"zip", "msi"}
 				}
 				for _, arch := range []string{"amd64", "arm64"} {
+					if system == "darwin" && arch == "amd64" {
+						continue
+					}
 					dir := filepath.Join(root, "collected", "hobalight-"+system+"-"+arch)
 					must(t, os.MkdirAll(dir, 0755))
 					for _, suffix := range suffixes {

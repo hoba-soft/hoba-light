@@ -1,5 +1,13 @@
 # Hoba Light changelog
 
+## Unreleased
+
+- macOS packages and portable archives now target Apple Silicon only. Intel
+  Mac users can still download version 1.8.0. Linux and Windows continue
+  to support amd64 and arm64.
+- CI tests pushes to `next` once across five platforms. Pull requests use
+  those results without running a second build of the proposed merge.
+
 ## 1.8.0 (2026-12-14)
 
 ### Upgrading

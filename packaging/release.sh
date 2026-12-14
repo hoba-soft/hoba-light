@@ -10,7 +10,7 @@ else
 fi
 mkdir -p collected dist
 gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --pattern 'hobalight-*' --dir collected
-for platform in linux-amd64 linux-arm64 darwin-amd64 darwin-arm64 windows-amd64 windows-arm64; do
+for platform in linux-amd64 linux-arm64 darwin-arm64 windows-amd64 windows-arm64; do
   system="${platform%-*}"
   arch="${platform##*-}"
   suffixes=(tar.gz)
