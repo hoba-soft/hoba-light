@@ -157,7 +157,7 @@ func build(o options) error {
 }
 func documentation() ([]string, error) {
 	// Keep this allowlist explicit: never ship untracked notes from docs/.
-	return []string{"README.md", "LICENSE", "CONTRIBUTING.md", "configs/hobalight.conf.example", "docs/usage.md", "docs/storage-backends.md", "docs/installation.md"}, nil
+	return []string{"README.md", "CHANGELOG.md", "LICENSE", "CONTRIBUTING.md", "configs/hobalight.conf.example", "docs/usage.md", "docs/storage-backends.md", "docs/installation.md"}, nil
 }
 
 func copyFile(from, to string, mode os.FileMode) error {

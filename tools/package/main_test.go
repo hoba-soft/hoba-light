@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -73,6 +74,9 @@ func TestPortableArchivesPreserveExecutableAndDoNotEmbedOwners(t *testing.T) {
 func TestDocumentationAllowlistDoesNotPickUpPersonalFiles(t *testing.T) {
 	files, err := documentation()
 	must(t, err)
+	if !slices.Contains(files, "CHANGELOG.md") {
+		t.Fatal("portable archive must include CHANGELOG.md")
+	}
 	for _, file := range files {
 		if strings.Contains(file, "private") || file == "hobalight.conf" || strings.HasPrefix(file, "bin/") {
 			t.Fatal(file)
