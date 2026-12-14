@@ -186,6 +186,24 @@ func backupProgress(display *backupDisplay, report func(progressUpdate)) func(pr
 	}
 }
 
+// Each scan reports absolute counters for one source. Offset them by the
+// completed sources only for the run observer, leaving the CLI source-local.
+func (run *progressUpdate) forSource(report func(progressUpdate), more bool) func(progressUpdate) {
+	if report == nil {
+		return nil
+	}
+	base := *run
+	return func(p progressUpdate) {
+		p.done += base.done
+		p.total += base.total
+		p.errors += base.errors
+		p.addedBytes += base.addedBytes
+		p.scanning = p.scanning || more
+		*run = p
+		report(p)
+	}
+}
+
 func (s *Agent) backupRun(dirs []config.Source, comment string, output, status io.Writer, report func(progressUpdate), writers []*objectcrypto.Ring) (savedBackup, error) {
 	run := Session{
 		Directory: model.SourcesDirectory,
@@ -202,11 +220,13 @@ func (s *Agent) backupRun(dirs []config.Source, comment string, output, status i
 	var summaries []backupSummary
 	completed := 0
 	fatal := false
+	var progress progressUpdate
 	for i, entry := range dirs {
 		if i > 0 {
 			fmt.Fprintln(status)
 		}
-		scan, scanErr := s.scanBackupSource(entry, status, report, writers[i], previous)
+		more := i+1 < len(dirs)
+		scan, scanErr := s.scanBackupSource(entry, status, progress.forSource(report, more), writers[i], previous)
 		if scan == nil {
 			return savedBackup{}, scanErr
 		}
@@ -219,6 +239,12 @@ func (s *Agent) backupRun(dirs []config.Source, comment string, output, status i
 		sourceStatus := part.Status
 		switch {
 		case scanErr != nil:
+			// A source can fail before the scanner reports any files.
+			if report != nil {
+				progress.operation, progress.current, progress.scanning = "Backup", source, more
+				progress.errors++
+				report(progress)
+			}
 			sourceStatus = sessionFailed
 			message := fmt.Sprintf("%s: %v", portable(source), scanErr)
 			run.Errors = append(run.Errors, message)

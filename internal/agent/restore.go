@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/hoba-soft/hoba-light/internal/atomicfile"
+	"github.com/hoba-soft/hoba-light/internal/model"
 )
 
 const (
@@ -78,7 +79,7 @@ func (s *Agent) restoreItems(ctx context.Context, id, selected, selectedFileID s
 			return nil, err
 		}
 		name := path.Base(file.Path)
-		if !validRelative(name) {
+		if !model.ValidRelative(name) {
 			return nil, errors.New("invalid original file name")
 		}
 		return []restoreItem{{id: id, file: file, relative: name}}, nil
@@ -171,7 +172,7 @@ func (s *Agent) restoreWithContext(ctx context.Context, id, selected, destinatio
 	if err := ctx.Err(); err != nil {
 		return result, err
 	}
-	selected, err := userRelative(selected)
+	selected, err := model.UserRelative(selected)
 	if err != nil {
 		return result, errors.New("restore path must be relative to the session directory")
 	}

@@ -1,12 +1,9 @@
 package agent
 
-import "github.com/hoba-soft/hoba-light/internal/config"
+import "github.com/hoba-soft/hoba-light/internal/exclude"
 
-type excludeRule = config.ExcludeRule
+type excludeRule = exclude.Rule
 
 func compileExcludes(patterns []string) ([]excludeRule, error) {
-	return config.CompileExcludes(patterns)
-}
-func excluded(rules []excludeRule, relative string, directory bool) bool {
-	return config.Excluded(rules, relative, directory)
+	return exclude.Compile(patterns)
 }

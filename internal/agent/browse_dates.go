@@ -10,9 +10,15 @@ import (
 
 const browseUsage = "usage: browse [--date YYYY-MM-DD] [YYYY[/MM[/DD[/HH:MM:SS]]]]"
 
-func browseDatePath(ref Reference) string {
+const browseDateLayout = "2006/01/02/15:04:05"
+
+func browseLocalTime(ref Reference) time.Time {
 	at, _ := time.Parse(time.RFC3339Nano, ref.Started)
-	return at.Local().Format("2006/01/02/15:04:05")
+	return at.Local()
+}
+
+func browseDatePath(ref Reference) string {
+	return browseLocalTime(ref).Format(browseDateLayout)
 }
 
 // Keep the parents even when there is only one possible date. Left can
@@ -22,14 +28,20 @@ func browseCalendar(refs []Reference, sources map[string][]string, start string)
 	groups := map[string]*browsePage{"": root}
 	for _, ref := range refs {
 		page := root
-		stamp := browseDatePath(ref)
+		at := browseLocalTime(ref)
+		stamp := at.Format(browseDateLayout)
 		for _, end := range []int{4, 7, 10} {
 			key := stamp[:end]
 			child := groups[key]
 			if child == nil {
 				child = &browsePage{calendarLevel: true, title: "Sessions  " + key, baseRows: []browseRow{}, day: end == 10}
 				groups[key] = child
-				page.baseRows = append(page.baseRows, browseRow{label: path.Base(key) + "/", calendar: child})
+				directory := path.Base(key) + "/"
+				label := directory
+				if end == 7 {
+					label = at.Format("01 Jan/")
+				}
+				page.baseRows = append(page.baseRows, browseRow{label: label, directory: directory, calendar: child})
 			}
 			page = child
 		}
@@ -44,7 +56,7 @@ func browseCalendar(refs []Reference, sources map[string][]string, start string)
 		return pages, nil
 	}
 	parts := strings.Split(strings.TrimSuffix(start, "/"), "/")
-	layouts := []string{"2006", "2006/01", "2006/01/02", "2006/01/02/15:04:05"}
+	layouts := []string{"2006", "2006/01", "2006/01/02", browseDateLayout}
 	if len(parts) > len(layouts) {
 		return nil, errors.New(browseUsage)
 	}
@@ -55,7 +67,7 @@ func browseCalendar(refs []Reference, sources map[string][]string, start string)
 		page := pages[len(pages)-1]
 		found := false
 		for i, row := range page.baseRows {
-			if row.calendar != nil && row.label == part+"/" {
+			if row.calendar != nil && row.directory == part+"/" {
 				page.selected = i
 				pages = append(pages, row.calendar)
 				found = true

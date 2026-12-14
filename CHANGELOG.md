@@ -1,5 +1,18 @@
 # Hoba Light changelog
 
+## 1.12.0
+
+- `hl browse` shows abbreviated English month names alongside the numbers
+  (for example, `12 Dec/` and `11 Nov/`). Date paths stay numeric.
+  Quitting cancels pending file tree requests and waits for the background
+  reader to stop before closing the session index.
+- MCP backup progress now counts files, errors and added bytes across all
+  sources in a run. The CLI still reports each source separately.
+- Refactored the backup worker pool. The filesystem plugin and configuration
+  parser now use a shared package for path exclusion rules.
+  The agent and storage service share session path handling and progress
+  formatting.
+
 ## 1.11.0 (2026-12-14)
 
 - **Before upgrading**, check any legacy `trash_retention_days` setting.

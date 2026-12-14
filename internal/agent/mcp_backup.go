@@ -25,8 +25,8 @@ type mcpBackupStatusArgs struct {
 
 type mcpBackupProgress struct {
 	Processed  int    `json:"processed"`
-	Total      int    `json:"total" jsonschema:"Files discovered so far"`
-	Scanning   bool   `json:"scanning"`
+	Total      int    `json:"total" jsonschema:"Files discovered across all sources so far"`
+	Scanning   bool   `json:"scanning" jsonschema:"True while scanning or while more sources remain to scan"`
 	Current    string `json:"current,omitempty"`
 	Errors     int    `json:"errors"`
 	AddedBytes int64  `json:"added_bytes"`

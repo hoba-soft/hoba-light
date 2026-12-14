@@ -7,6 +7,8 @@ import (
 	"io"
 	"sort"
 	"strings"
+
+	"github.com/hoba-soft/hoba-light/internal/model"
 )
 
 type fileDeletion struct {
@@ -150,7 +152,7 @@ func (s *Storage) deleteCommand(args []string, input io.Reader, output io.Writer
 		}
 		fmt.Fprintf(output, "Session: %s\nStarted: %s\nSource: %q\nFiles: %d\n", id, displayTimestamp(session.Started), session.Directory, len(session.Files))
 		if len(positional) == 2 {
-			selected, err := userRelative(positional[1])
+			selected, err := model.UserRelative(positional[1])
 			if err != nil {
 				return err
 			}

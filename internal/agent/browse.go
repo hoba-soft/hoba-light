@@ -49,9 +49,7 @@ func (p *browsePage) closePreview() {
 	}
 }
 
-func (s *Agent) browse(parent context.Context, input *os.File, output *os.File, start string) (result error) {
-	ctx, cancel := context.WithCancel(parent)
-	defer cancel()
+func (s *Agent) browse(ctx context.Context, input *os.File, output *os.File, start string) (result error) {
 	if _, err := fmt.Fprintln(output, "Loading sessions…"); err != nil {
 		return err
 	}
@@ -140,7 +138,16 @@ func (s *Agent) browse(parent context.Context, input *os.File, output *os.File, 
 	return b.run(ctx, bufio.NewReader(input))
 }
 
-func (b *browseUI) run(ctx context.Context, reader *bufio.Reader) error {
+func (b *browseUI) run(parent context.Context, reader *bufio.Reader) error {
+	ctx, cancel := context.WithCancel(parent)
+	defer func() {
+		cancel()
+		// The active tree reader shares the agent's index until it closes updates.
+		if b.updates != nil {
+			for range b.updates {
+			}
+		}
+	}()
 	if err := b.draw(false); err != nil {
 		return err
 	}

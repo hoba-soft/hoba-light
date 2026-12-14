@@ -4,10 +4,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"path"
 	"sort"
-	"strings"
 	"time"
+
+	"github.com/hoba-soft/hoba-light/internal/model"
 )
 
 type fileVersion struct {
@@ -17,31 +17,9 @@ type fileVersion struct {
 	earliest time.Time
 }
 
-// Interpret foreign Windows paths even when browsing a Windows backup on Unix.
-func historyPath(name string) (string, error) {
-	if strings.ContainsRune(name, 0) {
-		return "", errors.New("invalid file path")
-	}
-	drive := len(name) >= 3 && ((name[0] >= 'a' && name[0] <= 'z') || (name[0] >= 'A' && name[0] <= 'Z')) && name[1] == ':' && (name[2] == '/' || name[2] == '\\')
-	unc := strings.HasPrefix(name, `\\`) || strings.HasPrefix(name, "//")
-	if drive || unc {
-		name = strings.ReplaceAll(name, `\`, "/")
-	}
-	if !drive && !strings.HasPrefix(name, "/") {
-		return "", errors.New("history requires an absolute source path or a session and relative file path")
-	}
-	if drive {
-		name = strings.ToUpper(name[:1]) + name[1:]
-	}
-	if unc {
-		return "//" + strings.TrimLeft(path.Clean(name), "/"), nil
-	}
-	return path.Clean(name), nil
-}
-
 func (s *Agent) historyTarget(args []string) (string, error) {
 	if len(args) == 1 {
-		return historyPath(args[0])
+		return model.HistoryPath(args[0])
 	}
 	if len(args) != 2 {
 		return "", errors.New("usage: history <absolute-path> | history <session> <relative-file-path>")
@@ -50,7 +28,7 @@ func (s *Agent) historyTarget(args []string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	selected, err := userRelative(args[1])
+	selected, err := model.UserRelative(args[1])
 	if err != nil {
 		return "", err
 	}
@@ -64,7 +42,7 @@ func (s *Agent) historyTarget(args []string) (string, error) {
 			if !ok {
 				return "", errors.New("invalid session listing path")
 			}
-			return historyPath(original)
+			return model.HistoryPath(original)
 		}
 	}
 	return "", errors.New("file not found in session")
@@ -72,7 +50,7 @@ func (s *Agent) historyTarget(args []string) (string, error) {
 
 // Sessions are roots even without derived references. Never read blob contents.
 func (s *Agent) historyVersions(fullPath string) ([]fileVersion, error) {
-	target, err := historyPath(fullPath)
+	target, err := model.HistoryPath(fullPath)
 	if err != nil {
 		return nil, err
 	}
@@ -120,7 +98,7 @@ func (s *Agent) historyVersions(fullPath string) ([]fileVersion, error) {
 			if !ok {
 				return errors.New("invalid session listing path")
 			}
-			normalized, err := historyPath(original)
+			normalized, err := model.HistoryPath(original)
 			if err != nil {
 				return err
 			}
@@ -134,7 +112,7 @@ func (s *Agent) historyVersions(fullPath string) ([]fileVersion, error) {
 				}
 				metadata[fid] = f
 			}
-			normalized, err = historyPath(f.Path)
+			normalized, err = model.HistoryPath(f.Path)
 			if err != nil {
 				return err
 			}

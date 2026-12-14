@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/hoba-soft/hoba-light/internal/exclude"
 	"github.com/hoba-soft/hoba-light/internal/model"
 	"github.com/hoba-soft/hoba-light/internal/objectapi"
 	"github.com/hoba-soft/hoba-light/internal/objectcrypto"
@@ -179,7 +180,7 @@ func LoadAt(name, binaryDirectory string) (Config, error) {
 			return c, fmt.Errorf("HOBALIGHT_EXCLUDE must be a YAML list: %w", err)
 		}
 	}
-	if _, err := CompileExcludes(c.Exclude); err != nil {
+	if _, err := exclude.Compile(c.Exclude); err != nil {
 		return c, err
 	}
 	if c.Workers < 1 {
@@ -195,7 +196,7 @@ func LoadAt(name, binaryDirectory string) (Config, error) {
 		if source.Path == "" {
 			return c, fmt.Errorf("directories entry %d requires a non-empty path", i+1)
 		}
-		if _, err := CompileExcludes(source.Exclude); err != nil {
+		if _, err := exclude.Compile(source.Exclude); err != nil {
 			return c, fmt.Errorf("directories entry %d (%q): %w", i+1, source.Path, err)
 		}
 		if !filepath.IsAbs(source.Path) {

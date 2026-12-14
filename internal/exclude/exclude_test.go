@@ -1,4 +1,4 @@
-package agent
+package exclude
 
 import "testing"
 
@@ -25,15 +25,20 @@ func TestExcludePatterns(t *testing.T) {
 		{"[x]", "[x]", false, true},
 	} {
 		t.Run(tc.pattern+":"+tc.name, func(t *testing.T) {
-			rules, err := compileExcludes([]string{tc.pattern})
-			must(t, err)
-			if got := excluded(rules, tc.name, tc.dir); got != tc.want {
+			rules, err := Compile([]string{tc.pattern})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if rules[0].Pattern() != tc.pattern {
+				t.Fatal("original pattern lost")
+			}
+			if got := Match(rules, tc.name, tc.dir); got != tc.want {
 				t.Fatalf("got %v, want %v", got, tc.want)
 			}
 		})
 	}
 	for _, pattern := range []string{"", "!keep", "/", "../file", "a//b", "a/**b", `a\b`} {
-		if _, err := compileExcludes([]string{pattern}); err == nil {
+		if _, err := Compile([]string{pattern}); err == nil {
 			t.Errorf("accepted %q", pattern)
 		}
 	}

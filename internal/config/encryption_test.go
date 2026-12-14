@@ -10,9 +10,6 @@ import (
 )
 
 func TestEncryptionSecretsValidationAndSerialization(t *testing.T) {
-	for _, name := range []string{"HOBALIGHT_PASSWORD", "HOBALIGHT_PASSWORDS", "HOBALIGHT_KEYS"} {
-		t.Setenv(name, "")
-	}
 	c := Config{Passwords: []string{"never-serialize-this"}}
 	for _, marshal := range []func(any) ([]byte, error){json.Marshal, yaml.Marshal} {
 		b, e := marshal(c)
