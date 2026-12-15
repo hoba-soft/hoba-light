@@ -1,6 +1,6 @@
 # Hoba Light changelog
 
-## 1.12.0
+## 1.12.0 (2026-12-15)
 
 - `hl browse` shows abbreviated English month names alongside the numbers
   (for example, `12 Dec/` and `11 Nov/`). Date paths stay numeric.
