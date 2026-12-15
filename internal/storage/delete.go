@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"io"
 	"strings"
+
+	"github.com/hoba-soft/hoba-light/internal/model"
 )
 
 // Delete only the session root and its derived references. GC handles file and
@@ -36,7 +38,7 @@ func (s *Storage) deleteSessionLocked(prefix string, output io.Writer) error {
 // remain untouched. Publish the replacement before retiring the original root.
 
 func (s *Storage) deletePathLocked(prefix, selected, fileID string, output io.Writer) (string, error) {
-	selected, err := userRelative(selected)
+	selected, err := model.UserRelative(selected)
 	if err != nil {
 		return "", err
 	}

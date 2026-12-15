@@ -9,7 +9,7 @@ import (
 	"path/filepath"
 	"sync"
 
-	"github.com/hoba-soft/hoba-light/internal/config"
+	"github.com/hoba-soft/hoba-light/internal/exclude"
 	"github.com/hoba-soft/hoba-light/internal/model"
 )
 
@@ -101,7 +101,7 @@ func (fs *filesystem) Scan(req ScanRequest, root *ScanRoot) error {
 	if err != nil {
 		return err
 	}
-	rules, err := config.CompileExcludes(req.Exclude)
+	rules, err := exclude.Compile(req.Exclude)
 	if err != nil {
 		return err
 	}
@@ -111,7 +111,7 @@ func (fs *filesystem) Scan(req ScanRequest, root *ScanRoot) error {
 	return nil
 }
 
-func (fs *filesystem) walk(source string, root ScanRoot, excluded func(string, os.DirEntry) bool, rules []config.ExcludeRule) {
+func (fs *filesystem) walk(source string, root ScanRoot, excluded func(string, os.DirEntry) bool, rules []exclude.Rule) {
 	defer close(fs.scanDone)
 	defer close(fs.scan)
 	send := func(e scanEntry) error {
@@ -135,7 +135,7 @@ func (fs *filesystem) walk(source string, root ScanRoot, excluded func(string, o
 			entry.Error = walkErr.Error()
 			return send(scanEntry{entry: entry})
 		}
-		if (rel != "." && config.Excluded(rules, entry.Path, entry.Directory)) || excluded(name, d) {
+		if (rel != "." && exclude.Match(rules, entry.Path, entry.Directory)) || excluded(name, d) {
 			if entry.Directory {
 				return filepath.SkipDir
 			}

@@ -1,4 +1,5 @@
-package config
+// Package exclude matches source-relative paths against exclusion patterns.
+package exclude
 
 import (
 	"fmt"
@@ -6,15 +7,15 @@ import (
 	"strings"
 )
 
-type ExcludeRule struct {
+type Rule struct {
 	pattern       *regexp.Regexp
 	directoryOnly bool
 	original      string
 }
 
-// CompileExcludes accepts slash-separated glob patterns relative to each source.
-func CompileExcludes(patterns []string) ([]ExcludeRule, error) {
-	var rules []ExcludeRule
+// Compile accepts slash-separated glob patterns relative to each source.
+func Compile(patterns []string) ([]Rule, error) {
+	var rules []Rule
 	for _, original := range patterns {
 		if original == "" || strings.HasPrefix(original, "!") || strings.ContainsAny(original, "\\\x00") {
 			return nil, fmt.Errorf("invalid exclude pattern %q", original)
@@ -60,12 +61,12 @@ func CompileExcludes(patterns []string) ([]ExcludeRule, error) {
 		if err != nil {
 			return nil, fmt.Errorf("invalid exclude pattern %q: %w", original, err)
 		}
-		rules = append(rules, ExcludeRule{compiled, directoryOnly, original})
+		rules = append(rules, Rule{compiled, directoryOnly, original})
 	}
 	return rules, nil
 }
 
-func Excluded(rules []ExcludeRule, relative string, directory bool) bool {
+func Match(rules []Rule, relative string, directory bool) bool {
 	for _, rule := range rules {
 		if (!rule.directoryOnly || directory) && rule.pattern.MatchString(relative) {
 			return true
@@ -74,4 +75,4 @@ func Excluded(rules []ExcludeRule, relative string, directory bool) bool {
 	return false
 }
 
-func (rule ExcludeRule) Pattern() string { return rule.original }
+func (rule Rule) Pattern() string { return rule.original }

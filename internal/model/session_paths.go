@@ -3,6 +3,7 @@ package model
 import (
 	"errors"
 	"path"
+	"path/filepath"
 	"strings"
 )
 
@@ -38,7 +39,7 @@ func TreePath(original string) (string, error) {
 }
 
 func checkedSessionPath(name string) (string, error) {
-	if name == "" || name == "." || name == ".." || strings.HasPrefix(name, "../") || strings.ContainsRune(name, 0) || path.IsAbs(name) || path.Clean(name) != name {
+	if !ValidRelative(name) {
 		return "", errors.New("unsafe relative path")
 	}
 	return name, nil
@@ -67,4 +68,57 @@ func (s Session) OriginalPath(relative string) (string, bool) {
 		}
 	}
 	return "", false
+}
+
+// ValidRelative checks slash-separated session paths. Colons and backslashes
+// are ordinary Unix filename characters, even in archives read on Windows.
+func ValidRelative(name string) bool {
+	if name == "" || strings.ContainsRune(name, 0) {
+		return false
+	}
+	for part := range strings.SplitSeq(name, "/") {
+		if part == "" || part == "." || part == ".." {
+			return false
+		}
+	}
+	return true
+}
+
+// UserRelative normalizes a local selection. Empty and "." select the whole session.
+func UserRelative(name string) (string, error) {
+	name = filepath.ToSlash(name)
+	// Reject roots before trimming so "/" cannot select the whole session.
+	if strings.HasPrefix(name, "/") || filepath.VolumeName(name) != "" {
+		return "", errors.New("path must be relative to the session directory")
+	}
+	name = strings.TrimRight(name, "/")
+	if name == "" || name == "." {
+		return "", nil
+	}
+	if !ValidRelative(name) {
+		return "", errors.New("path must be relative to the session directory")
+	}
+	return name, nil
+}
+
+// HistoryPath normalizes absolute source paths, including Windows paths on Unix.
+func HistoryPath(name string) (string, error) {
+	if strings.ContainsRune(name, 0) {
+		return "", errors.New("invalid file path")
+	}
+	drive := len(name) >= 3 && driveLetter(name[0]) && name[1] == ':' && (name[2] == '/' || name[2] == '\\')
+	unc := strings.HasPrefix(name, `\\`) || strings.HasPrefix(name, "//")
+	if drive || unc {
+		name = strings.ReplaceAll(name, `\`, "/")
+	}
+	if !drive && !strings.HasPrefix(name, "/") {
+		return "", errors.New("history requires an absolute source path or a session and relative file path")
+	}
+	if drive {
+		name = strings.ToUpper(name[:1]) + name[1:]
+	}
+	if unc {
+		return "//" + strings.TrimLeft(path.Clean(name), "/"), nil
+	}
+	return path.Clean(name), nil
 }

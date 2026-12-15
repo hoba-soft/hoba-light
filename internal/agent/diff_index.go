@@ -126,7 +126,7 @@ func (s *Agent) buildDiffIndex(ctx context.Context, t diffTarget) (result *diffI
 	if err != nil {
 		return nil, err
 	}
-	t.path, err = userRelative(t.path)
+	t.path, err = model.UserRelative(t.path)
 	if err != nil {
 		return nil, err
 	}

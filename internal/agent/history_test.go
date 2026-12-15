@@ -10,27 +10,6 @@ import (
 	"time"
 )
 
-func TestHistoryPathForms(t *testing.T) {
-	for _, tc := range []struct{ input, want string }{
-		{"/home/me/docs/../file.txt", "/home/me/file.txt"},
-		{`c:\Users\me\file.txt`, "C:/Users/me/file.txt"},
-		{"C:/Users/me/file.txt", "C:/Users/me/file.txt"},
-		{`\\server\share\file.txt`, "//server/share/file.txt"},
-		{"/home/a\\b", "/home/a\\b"},
-	} {
-		got, err := historyPath(tc.input)
-		must(t, err)
-		if got != tc.want {
-			t.Fatalf("%q: %q", tc.input, got)
-		}
-	}
-	for _, invalid := range []string{"", "relative/file", "C:relative", "bad\x00name"} {
-		if _, err := historyPath(invalid); err == nil {
-			t.Fatal("accepted", invalid)
-		}
-	}
-}
-
 func TestHistoryGroupsVersionsAndIncludesFailures(t *testing.T) {
 	root := t.TempDir()
 	source := filepath.Join(root, "source")

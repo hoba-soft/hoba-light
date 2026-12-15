@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/hoba-soft/hoba-light/internal/model"
 	"github.com/hoba-soft/hoba-light/internal/objectcrypto"
 )
 
@@ -105,7 +106,7 @@ func fileIdentityErrors(f File) []error {
 	if f.Size < 0 {
 		errs = append(errs, errors.New("negative file size"))
 	}
-	if _, err := historyPath(f.Path); err != nil {
+	if _, err := model.HistoryPath(f.Path); err != nil {
 		errs = append(errs, fmt.Errorf("invalid file path: %w", err))
 	}
 	if f.Modified != "" || f.Error == "" {
@@ -163,12 +164,12 @@ func (v *verifier) session(id string) {
 			v.issue("session "+id, fmt.Errorf("invalid start time: %w", err))
 		}
 		if len(session.Sources) == 0 {
-			if _, err = historyPath(session.Directory); err != nil {
+			if _, err = model.HistoryPath(session.Directory); err != nil {
 				v.issue("session "+id, fmt.Errorf("invalid source directory: %w", err))
 			}
 		}
 		for _, source := range session.Sources {
-			if _, err = historyPath(source.Path); err != nil {
+			if _, err = model.HistoryPath(source.Path); err != nil {
 				v.issue("session "+id, fmt.Errorf("invalid source path: %w", err))
 			}
 		}

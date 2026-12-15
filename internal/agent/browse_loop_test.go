@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"net/http"
 	"os"
 	"strings"
 	"testing"
@@ -74,5 +75,54 @@ func TestBrowseCancelDuringRead(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("cancellation waited for blocked input")
+	}
+}
+
+func TestBrowseQuitStopsTreeReader(t *testing.T) {
+	agent := newStore(t, t.TempDir())
+	parent, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	agent.client.Context = parent
+	started, stopped := make(chan struct{}), make(chan struct{})
+	agent.client.HTTP.Transport = backupProbeTransport(func(r *http.Request) (*http.Response, error) {
+		close(started)
+		<-r.Context().Done()
+		close(stopped)
+		return nil, r.Context().Err()
+	})
+	output, err := os.CreateTemp(t.TempDir(), "output")
+	must(t, err)
+	defer output.Close()
+	input, writer := io.Pipe()
+	defer input.Close()
+	defer writer.Close()
+	b := browseUI{
+		agent: agent, output: output, refs: []Reference{{Session: strings.Repeat("a", 64) + "S"}},
+		pages: []*browsePage{{calendarLevel: true}}, treeRoot: &browsePage{tree: newBrowseTree(true)},
+	}
+	done := make(chan error, 1)
+	go func() { done <- b.run(parent, bufio.NewReader(input)) }()
+	_, err = io.WriteString(writer, "\t")
+	must(t, err)
+	select {
+	case <-started:
+	case <-parent.Done():
+		t.Fatal("tree request did not start")
+	}
+	_, err = io.WriteString(writer, "q")
+	must(t, err)
+	select {
+	case err := <-done:
+		must(t, err)
+	case <-parent.Done():
+		t.Fatal("quit did not cancel the tree request")
+	}
+	select {
+	case <-stopped:
+	default:
+		t.Fatal("browser returned with a tree request in flight")
+	}
+	if agent.client.Context != parent || parent.Err() != nil {
+		t.Fatal("quit changed the foreground client context")
 	}
 }

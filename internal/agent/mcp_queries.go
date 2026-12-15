@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+
+	"github.com/hoba-soft/hoba-light/internal/model"
 )
 
 type mcpPageArgs struct {
@@ -131,7 +133,7 @@ func listMCPFiles(_ context.Context, s *Agent, args mcpFilesArgs) (mcpFilesResul
 	if args.SessionID == "" {
 		return mcpFilesResult{}, errors.New("session_id is required")
 	}
-	selected, err := userRelative(args.Path)
+	selected, err := model.UserRelative(args.Path)
 	if err != nil {
 		return mcpFilesResult{}, err
 	}
@@ -177,7 +179,7 @@ func findMCPFiles(_ context.Context, s *Agent, args mcpFindArgs) (mcpPage[mcpSea
 	if err := doMCPDate(s, args.Date); err != nil {
 		return mcpPage[mcpSearchMatch]{}, err
 	}
-	dir, err := userRelative(args.Directory)
+	dir, err := model.UserRelative(args.Directory)
 	if err != nil {
 		return mcpPage[mcpSearchMatch]{}, err
 	}
@@ -266,7 +268,7 @@ func mcpFileMetadata(s *Agent, fileID, sessionID, filePath string) (string, File
 	if fileID != "" || sessionID == "" || filePath == "" {
 		return "", File{}, errors.New("specify file_id or both session_id and path")
 	}
-	selected, err := userRelative(filePath)
+	selected, err := model.UserRelative(filePath)
 	if err != nil {
 		return "", File{}, err
 	}

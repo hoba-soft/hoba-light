@@ -54,7 +54,7 @@ func (s *Storage) expiredSessions(roots map[string]Session, now time.Time) ([]re
 			}
 		}
 		for key := range keys {
-			if _, err := historyPath(key.source); err != nil {
+			if _, err := model.HistoryPath(key.source); err != nil {
 				return nil, fmt.Errorf("retention session %s: %w", id, err)
 			}
 			groups[key] = append(groups[key], entry)

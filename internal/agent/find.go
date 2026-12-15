@@ -7,6 +7,8 @@ import (
 	"path"
 	"sort"
 	"strings"
+
+	"github.com/hoba-soft/hoba-light/internal/model"
 )
 
 type searchMatch struct {
@@ -97,7 +99,7 @@ func (s *Agent) find(args []string, output io.Writer) error {
 	}
 	if len(args) > 2 {
 		var err error
-		directory, err = userRelative(args[1])
+		directory, err = model.UserRelative(args[1])
 		if err != nil {
 			return err
 		}

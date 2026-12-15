@@ -105,7 +105,9 @@ func (s *Agent) browseFiles(ref Reference) ([]browseFile, error) {
 
 func (s *Agent) streamBrowseTree(ctx context.Context, refs []Reference) <-chan browseBatch {
 	// Only foreground actions may read a password from the keyboard.
-	worker := &Agent{client: s.client, crypto: s.crypto.WithoutPrompt(), cacheDir: s.cacheDir, index: s.index, logger: s.logger}
+	client := *s.client
+	client.Context = ctx
+	worker := &Agent{client: &client, crypto: s.crypto.WithoutPrompt(), cacheDir: s.cacheDir, index: s.index, logger: s.logger}
 	out := make(chan browseBatch)
 	go func() {
 		defer close(out)

@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/mattn/go-runewidth"
+
+	"github.com/hoba-soft/hoba-light/internal/model"
 )
 
 type sessionFile struct {
@@ -130,7 +132,7 @@ func (s *Agent) list(args []string, output io.Writer) error {
 	}
 	current := ""
 	if len(args) == 2 {
-		if current, err = userRelative(args[1]); err != nil {
+		if current, err = model.UserRelative(args[1]); err != nil {
 			return err
 		}
 	}
@@ -193,7 +195,7 @@ func validReferenceListing(ref Reference) bool {
 	}
 	seen := make(map[string]bool, len(*ref.Files))
 	for _, f := range *ref.Files {
-		if !validID(f.ID, 'F') || !validRelative(f.Path) || f.Size < 0 || seen[f.Path] {
+		if !validID(f.ID, 'F') || !model.ValidRelative(f.Path) || f.Size < 0 || seen[f.Path] {
 			return false
 		}
 		seen[f.Path] = true

@@ -377,30 +377,13 @@ func (s *Agent) backupSource(dir string, summary *backupSummary, excludes []excl
 	if root.SingleFile {
 		session.Source = portable(abs)
 	}
-	var progressMu sync.Mutex
-	completed, discovered, errorCount := 0, 0, 0
-	added := map[string]bool{}
-	var addedBytes int64
-	scanning := true
-	report := func(name string) {
-		if s.progress != nil {
-			s.progress(progressUpdate{
-				operation: "Backup", done: completed, total: discovered, current: name,
-				errors: errorCount, addedBytes: addedBytes, scanning: scanning,
-			})
-		}
-	}
-	fail := func(name string, err error) {
-		msg := fmt.Sprintf("%s: %v", portable(name), err)
-		session.Errors = append(session.Errors, msg)
-		s.logger.Printf("error %s", msg)
-	}
+	blobs := &sourceBlobs{Agent: s}
+	pool := newBackupPool(ctx, s.workers, abs, func(file *sourceFile) backupFileResult {
+		return blobs.processFile(plugin, previous, file)
+	}, s.progress)
 	scanFailure := func(name string, err error) {
-		fail(name, err)
-		progressMu.Lock()
-		errorCount++
-		report(name)
-		progressMu.Unlock()
+		s.recordBackupError(&session, name, err)
+		pool.scanFailure(name)
 	}
 	reportConflict := func(name string, directory bool) bool {
 		if earlier := previous.conflict(name, directory); earlier != "" {
@@ -409,95 +392,43 @@ func (s *Agent) backupSource(dir string, summary *backupSummary, excludes []excl
 		}
 		return false
 	}
-	type sourceFile struct {
-		name   string
-		entry  sourceplugin.Entry
-		err    error
-		result backupFileResult
+	err = scanPlugin(plugin, root, abs, reportConflict, scanFailure, pool.enqueue)
+	if err := pool.finish(abs, err); err != nil {
+		return Session{}, err
 	}
-	var sources []*sourceFile
-	workers := s.workers
-	if workers < 1 {
-		workers = defaultWorkers
+	s.reduceBackupFiles(&session, pool.files, pool.update.addedBytes, summary, previous)
+	return session, nil
+}
+
+func (s *sourceBlobs) processFile(plugin *sourceplugin.Client, previous *backupRunFiles, file *sourceFile) backupFileResult {
+	if saved, ok := previous.result(file.name); ok {
+		return saved
 	}
-	available := sync.NewCond(&progressMu)
-	next := 0
-	var group sync.WaitGroup
-	report(abs)
-	blobs := &sourceBlobs{Agent: s}
-	work := func() {
-		for {
-			progressMu.Lock()
-			for next == len(sources) && scanning && ctx.Err() == nil {
-				available.Wait()
-			}
-			if ctx.Err() != nil || next == len(sources) {
-				progressMu.Unlock()
-				return
-			}
-			file := sources[next]
-			next++
-			progressMu.Unlock()
-			result := &file.result
-			if saved, ok := previous.result(file.name); ok {
-				*result = saved
-			} else if file.err != nil {
-				result.id, result.err = s.failedIdentity(file.entry.Metadata, sourceFailure(file.err))
-			} else {
-				result.id, result.err = blobs.backupStream(file.entry.Metadata, &result.writes, func() (backupInput, error) {
-					input, err := plugin.Open(file.entry.ID)
-					if err != nil {
-						return backupInput{}, pluginReadError(err)
-					}
-					return backupInput{Reader: pluginFile{input}, close: input.Close, check: func() error {
-						return pluginReadError(input.Check())
-					}}, nil
-				})
-			}
-			progressMu.Lock()
-			completed++
-			if result.err != nil {
-				errorCount++
-			}
-			for id, size := range result.writes.added {
-				if !added[id] {
-					added[id] = true
-					addedBytes += size
-				}
-			}
-			report(file.name)
-			progressMu.Unlock()
+	var result backupFileResult
+	if file.err != nil {
+		result.id, result.err = s.failedIdentity(file.entry.Metadata, sourceFailure(file.err))
+		return result
+	}
+	result.id, result.err = s.backupStream(file.entry.Metadata, &result.writes, func() (backupInput, error) {
+		input, err := plugin.Open(file.entry.ID)
+		if err != nil {
+			return backupInput{}, pluginReadError(err)
 		}
-	}
-	enqueue := func(file *sourceFile) error {
-		progressMu.Lock()
-		sources = append(sources, file)
-		if len(sources) <= workers {
-			group.Go(work)
-		}
-		discovered++
-		report(file.name)
-		available.Signal()
-		progressMu.Unlock()
-		return ctx.Err()
-	}
-	err = scanPlugin(plugin, root, abs, reportConflict, scanFailure, func(name string, entry sourceplugin.Entry, err error) error {
-		return enqueue(&sourceFile{name: name, entry: entry, err: err})
+		return backupInput{Reader: pluginFile{input}, close: input.Close, check: func() error {
+			return pluginReadError(input.Check())
+		}}, nil
 	})
-	progressMu.Lock()
-	scanning = false
-	if err == nil {
-		report(abs)
-	}
-	available.Broadcast()
-	progressMu.Unlock()
-	group.Wait()
-	if err != nil {
-		return Session{}, err
-	}
-	if err := ctx.Err(); err != nil {
-		return Session{}, err
-	}
+	return result
+}
+
+func (s *Agent) recordBackupError(session *Session, name string, err error) {
+	msg := fmt.Sprintf("%s: %v", portable(name), err)
+	session.Errors = append(session.Errors, msg)
+	s.logger.Printf("error %s", msg)
+}
+
+func (s *Agent) reduceBackupFiles(session *Session, sources []*sourceFile, addedBytes int64, summary *backupSummary, previous *backupRunFiles) {
+	session.Status = sessionCompleted
 	if summary != nil {
 		summary.processed = len(sources)
 		summary.otherErrors = len(session.Errors)
@@ -525,7 +456,10 @@ func (s *Agent) backupSource(dir string, summary *backupSummary, excludes []excl
 			}
 		}
 		if result.err != nil {
-			fail(file.name, result.err)
+			s.recordBackupError(session, file.name, result.err)
+			if !isSourceFailure(result.err) || result.id == "" {
+				session.Status = sessionFailed
+			}
 		}
 		if result.id != "" {
 			session.Files = append(session.Files, result.id)
@@ -534,17 +468,9 @@ func (s *Agent) backupSource(dir string, summary *backupSummary, excludes []excl
 			}
 		}
 	}
-	session.Status = sessionCompleted
-	if len(session.Errors) > 0 {
+	if session.Status == sessionCompleted && len(session.Errors) > 0 {
 		session.Status = sessionCompletedWithErrors
 	}
-	for _, file := range sources {
-		result := file.result
-		if result.err != nil && (!isSourceFailure(result.err) || result.id == "") {
-			session.Status = sessionFailed
-		}
-	}
-	return session, nil
 }
 
 // scanPlugin consumes discovery batches while workers issue independent reads.
@@ -556,7 +482,7 @@ func scanPlugin(plugin *sourceplugin.Client, root sourceplugin.ScanRoot, abs str
 			return err
 		}
 		for _, entry := range reply.Entries {
-			if entry.Path != "." && !validRelative(entry.Path) {
+			if entry.Path != "." && !model.ValidRelative(entry.Path) {
 				return fmt.Errorf("invalid path from filesystem plugin: %q", entry.Path)
 			}
 			name := filepath.Join(root.Directory, filepath.FromSlash(entry.Path))

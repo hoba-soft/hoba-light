@@ -4,7 +4,9 @@ import (
 	"go/parser"
 	"go/token"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -14,7 +16,20 @@ import (
 // allowing either executable to acquire the other's implementation.
 func TestComponentBoundaries(t *testing.T) {
 	const prefix = "github.com/hoba-soft/hoba-light/internal/"
-	for _, component := range []string{"agent", "storage", "model", "objectapi", "config", "atomicfile", "objectcrypto", "sourceplugin", "display", "buildinfo"} {
+	shared := []string{"model", "objectapi", "config", "atomicfile", "objectcrypto", "display", "buildinfo"}
+	for component, allowed := range map[string][]string{
+		"agent":        append(shared, "sourceplugin", "exclude"),
+		"storage":      shared,
+		"config":       {"exclude", "model", "objectapi", "objectcrypto"},
+		"sourceplugin": {"exclude", "model"},
+		"exclude":      nil,
+		"model":        nil,
+		"objectapi":    nil,
+		"atomicfile":   nil,
+		"objectcrypto": nil,
+		"display":      nil,
+		"buildinfo":    nil,
+	} {
 		root := filepath.Join("..", "..", "internal", component)
 		entries, err := os.ReadDir(root)
 		if err != nil {
@@ -38,17 +53,46 @@ func TestComponentBoundaries(t *testing.T) {
 					continue
 				}
 				dep := strings.TrimPrefix(path, prefix)
-				if (component == "agent" || component == "storage") && (dep == "model" || dep == "objectapi" || dep == "config" || dep == "atomicfile" || dep == "objectcrypto" || dep == "display" || dep == "buildinfo") {
-					continue
-				}
-				if component == "agent" && dep == "sourceplugin" || component == "sourceplugin" && (dep == "config" || dep == "model") {
-					continue
-				}
-				if component == "config" && (dep == "model" || dep == "objectapi" || dep == "objectcrypto") {
+				if slices.Contains(allowed, dep) {
 					continue
 				}
 				t.Errorf("%s/%s crosses component boundary: %s", component, name, path)
 			}
 		}
+	}
+}
+
+// Both hobalight and hobalight-agent intentionally embed storage via
+// cmd/internal/client for local backups. Storage itself must stay independent.
+func TestCommandDependencies(t *testing.T) {
+	const prefix = "github.com/hoba-soft/hoba-light/"
+	for _, tc := range []struct {
+		command             string
+		required, forbidden []string
+	}{
+		{"hobalight", []string{"agent", "storage", "sourceplugin"}, nil},
+		{"hobalight-agent", []string{"agent", "storage", "sourceplugin"}, nil},
+		{"hobalight-storage", []string{"storage"}, []string{"agent", "sourceplugin"}},
+		{"hobalight-plugin-fs", []string{"sourceplugin"}, []string{"agent", "storage", "config", "objectapi", "objectcrypto"}},
+	} {
+		t.Run(tc.command, func(t *testing.T) {
+			cmd := exec.Command("go", "list", "-deps", "./cmd/"+tc.command)
+			cmd.Dir = filepath.Join("..", "..")
+			output, err := cmd.CombinedOutput()
+			if err != nil {
+				t.Fatalf("go list: %v\n%s", err, output)
+			}
+			deps := strings.Fields(string(output))
+			for _, dep := range tc.required {
+				if !slices.Contains(deps, prefix+"internal/"+dep) {
+					t.Errorf("missing dependency %s", dep)
+				}
+			}
+			for _, dep := range tc.forbidden {
+				if slices.Contains(deps, prefix+"internal/"+dep) {
+					t.Errorf("unexpected dependency %s", dep)
+				}
+			}
+		})
 	}
 }
