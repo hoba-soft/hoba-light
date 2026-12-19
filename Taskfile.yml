@@ -44,7 +44,7 @@ tasks:
     env:
       GODEBUG: fips140=only
     cmds:
-      - go test {{.RACE_FLAG}} -count=1 ./internal/... ./tools/...
+      - go test {{.RACE_FLAG}} -count=1 ./internal/... ./tests/...
 
   integration:
     desc: Build and exercise the real CLI
