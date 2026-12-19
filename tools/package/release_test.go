@@ -61,6 +61,11 @@ func TestReleasePublishesVersionNotes(t *testing.T) {
 			fake := `#!/usr/bin/env bash
 set -eu
 printf '%s\n' "$*" >> "$TEST_RELEASE_LOG"
+if [[ "$1 $2" == 'run download' ]]; then
+  while [[ "$1" != --dir ]]; do shift; done
+  cp -R fixtures/. "$2/"
+  exit 0
+fi
 if [[ "$1 $2" == 'release edit' ]]; then
   while [[ $# -gt 0 ]]; do
     if [[ "$1" == --notes-file ]]; then cat "$2" > "$TEST_RELEASE_LOG.notes"; break; fi
@@ -77,7 +82,7 @@ if [[ "$1 $2" == 'release view' ]]; then
 fi
 `
 			must(t, os.WriteFile(filepath.Join(bin, "gh"), []byte(fake), 0755))
-			count := 0
+			var packages []string
 			for _, system := range []string{"linux", "darwin", "windows"} {
 				suffixes := []string{"tar.gz", "pkg"}
 				if system == "linux" {
@@ -90,17 +95,23 @@ fi
 					if system == "darwin" && arch == "amd64" {
 						continue
 					}
-					dir := filepath.Join(root, "collected", "hobalight-"+system+"-"+arch)
+					dir := filepath.Join(root, "fixtures", "hobalight-"+system+"-"+arch)
 					must(t, os.MkdirAll(dir, 0755))
 					for _, suffix := range suffixes {
 						name := "hobalight_1.2.0_" + system + "_" + arch + "." + suffix
 						must(t, os.WriteFile(filepath.Join(dir, name), []byte(name), 0644))
-						count++
+						packages = append(packages, name)
 					}
 				}
 			}
+			dist := filepath.Join(root, "build", "dist")
+			must(t, os.MkdirAll(dist, 0755))
+			must(t, os.WriteFile(filepath.Join(dist, "hobalight_old.zip"), nil, 0644))
 			if state == "missing-artifact" {
-				must(t, os.Remove(filepath.Join(root, "collected", "hobalight-linux-amd64", "hobalight_1.2.0_linux_amd64.deb")))
+				stale := filepath.Join(root, "build", "collected", "hobalight-linux-amd64")
+				must(t, os.MkdirAll(stale, 0755))
+				must(t, os.WriteFile(filepath.Join(stale, "hobalight_1.2.0_linux_amd64.deb"), nil, 0644))
+				must(t, os.Remove(filepath.Join(root, "fixtures", "hobalight-linux-amd64", "hobalight_1.2.0_linux_amd64.deb")))
 			}
 			log := filepath.Join(root, "calls.log")
 			command := exec.Command("bash", script)
@@ -124,13 +135,21 @@ fi
 			if got := git("ls-remote", "--tags", "origin", "refs/tags/v1.2.0"); got != commit+"\trefs/tags/v1.2.0" {
 				t.Fatalf("release has wrong remote tag: %q", got)
 			}
-			sums, err := os.ReadFile(filepath.Join(root, "dist", "SHA256SUMS"))
+			sums, err := os.ReadFile(filepath.Join(root, "build", "dist", "SHA256SUMS"))
 			must(t, err)
-			if len(strings.Fields(string(sums))) != count*2 {
+			if len(strings.Fields(string(sums))) != len(packages)*2 {
 				t.Fatal("checksums do not cover all packages")
 			}
 			calls, err := os.ReadFile(log)
 			must(t, err)
+			for _, name := range append(packages, "SHA256SUMS") {
+				if !strings.Contains(string(calls), " build/dist/"+name+" ") {
+					t.Fatalf("missing upload for %s: %s", name, calls)
+				}
+			}
+			if strings.Contains(string(calls), "hobalight_old.zip") {
+				t.Fatal("uploaded a stale package")
+			}
 			published, err := os.ReadFile(log + ".notes")
 			must(t, err)
 			if strings.TrimSpace(string(published)) != "### Changes\n- Fix backups." {

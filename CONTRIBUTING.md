@@ -4,7 +4,7 @@ Run commands from the directory containing `go.mod`. Requires Go 1.26 or newer w
 
 ```sh
 export GOFIPS140=v1.0.0
-go build -tags hoba_fips -trimpath -o bin/ ./cmd/...
+go build -tags hoba_fips -trimpath -o build/bin/ ./cmd/...
 go vet ./...
 GODEBUG=fips140=only go test -tags hoba_fips -race -count=1 ./...
 ```
@@ -46,7 +46,7 @@ Installers ship only `hl` or `hl.exe`. Portable archives include `hobalight`,
 the three component binaries and documentation. When updating the Homebrew tap
 for a release, install only `hobalight` as `hl`.
 
-Output goes to `dist/`. Use `--archive-only` to build archives for other systems.
+Output goes to `build/dist/`. Use `--archive-only` to build archives for other systems.
 Linux installers need nFPM 2.47.0. macOS installers need `pkgbuild` and
 `productbuild` on macOS. Windows MSI builds need .NET and WiX 5.0.2 on Windows.
 

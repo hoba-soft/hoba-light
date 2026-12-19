@@ -14,8 +14,8 @@ function Assert-Version([string]$Executable, [string]$Expected) {
     if ($LASTEXITCODE -ne 0 -or $text -notlike "$([IO.Path]::GetFileNameWithoutExtension($Executable)) $Expected-*") { throw "Unexpected version: $text" }
 }
 $root = Join-Path $env:ProgramFiles 'hobalight'
-$previous = "dist-previous/hobalight_0.0.0_windows_$Arch.msi"
-$current = "dist/hobalight_${Version}_windows_$Arch.msi"
+$previous = "build/dist-previous/hobalight_0.0.0_windows_$Arch.msi"
+$current = "build/dist/hobalight_${Version}_windows_$Arch.msi"
 Invoke-Msi '/i' $previous
 Assert-Version (Join-Path $root 'hl.exe') '0.0.0'
 $profileBefore = $env:USERPROFILE

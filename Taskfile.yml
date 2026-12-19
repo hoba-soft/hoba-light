@@ -27,12 +27,12 @@ tasks:
       - task --list
 
   build:
-    desc: Build agent and storage executables into bin/
+    desc: Build agent and storage executables into build/bin/
     cmds:
-      - go build -tags hoba_fips -trimpath -ldflags "{{.LDFLAGS}}" -o bin/hobalight-agent{{.GOEXE}} ./cmd/hobalight-agent
-      - go build -tags hoba_fips -trimpath -ldflags "{{.LDFLAGS}}" -o bin/hobalight-plugin-fs{{.GOEXE}} ./cmd/hobalight-plugin-fs
-      - go build -tags hoba_fips -trimpath -ldflags "{{.LDFLAGS}}" -o bin/hobalight{{.GOEXE}} ./cmd/hobalight
-      - go build -tags hoba_fips -trimpath -ldflags "{{.LDFLAGS}}" -o bin/hobalight-storage{{.GOEXE}} ./cmd/hobalight-storage
+      - go build -tags hoba_fips -trimpath -ldflags "{{.LDFLAGS}}" -o build/bin/hobalight-agent{{.GOEXE}} ./cmd/hobalight-agent
+      - go build -tags hoba_fips -trimpath -ldflags "{{.LDFLAGS}}" -o build/bin/hobalight-plugin-fs{{.GOEXE}} ./cmd/hobalight-plugin-fs
+      - go build -tags hoba_fips -trimpath -ldflags "{{.LDFLAGS}}" -o build/bin/hobalight{{.GOEXE}} ./cmd/hobalight
+      - go build -tags hoba_fips -trimpath -ldflags "{{.LDFLAGS}}" -o build/bin/hobalight-storage{{.GOEXE}} ./cmd/hobalight-storage
 
   package:
     desc: Build a portable archive and native installers (requires packaging tools)
