@@ -1,5 +1,13 @@
 # Hoba Light changelog
 
+## 1.13.0 (2026-12-19)
+
+- Release builds now verify that all 12 packages came from the current workflow
+  run. Leftover files from earlier builds no longer appear in uploads or
+  checksum lists.
+- Local builds now write binaries to `build/bin/` and packages to `build/dist/`.
+  Update scripts that read from `bin/` or `dist/`. Installed paths stay the same.
+
 ## 1.12.0 (2026-12-15)
 
 - `hl browse` shows abbreviated English month names alongside the numbers

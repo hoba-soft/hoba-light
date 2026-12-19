@@ -31,7 +31,7 @@ func main() {
 	flag.StringVar(&o.commit, "commit", "", "source commit; defaults to HEAD")
 	flag.StringVar(&o.targetOS, "os", runtime.GOOS, "target operating system")
 	flag.StringVar(&o.arch, "arch", runtime.GOARCH, "target architecture")
-	flag.StringVar(&o.output, "out", "dist", "output directory")
+	flag.StringVar(&o.output, "out", "build/dist", "output directory")
 	flag.StringVar(&o.homepage, "homepage", "https://github.com/hoba-soft/hoba-light", "project URL")
 	flag.BoolVar(&o.archiveOnly, "archive-only", false, "build only the portable archive")
 	flag.Parse()

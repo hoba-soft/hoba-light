@@ -78,7 +78,7 @@ func TestDocumentationAllowlistDoesNotPickUpPersonalFiles(t *testing.T) {
 		t.Fatal("portable archive must include CHANGELOG.md")
 	}
 	for _, file := range files {
-		if strings.Contains(file, "private") || file == "hobalight.conf" || strings.HasPrefix(file, "bin/") {
+		if strings.Contains(file, "private") || file == "hobalight.conf" || strings.HasPrefix(file, "build/") {
 			t.Fatal(file)
 		}
 	}
